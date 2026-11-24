@@ -14,6 +14,14 @@ use graph::Graph;
 
 pub type ServiceError = Box<dyn std::error::Error + Send + Sync>;
 
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IndexFreshness {
+    Missing,
+    ValidatedAtRead,
+    Stale,
+}
+
 /// Owns orchestration only; individual engines retain their implementations.
 pub struct ContextForgeService;
 
@@ -25,6 +33,16 @@ impl ContextForgeService {
             "supported_languages": ["rust", "python", "typescript", "javascript"],
             "offline": true
         })
+    }
+
+    pub fn check_index_freshness(repository: &Repository) -> Result<IndexFreshness, ServiceError> {
+        let knowledge = index::memory::status(repository)?;
+        match knowledge.freshness {
+            "not_applicable" => Ok(IndexFreshness::Missing),
+            "validated_at_read" => Ok(IndexFreshness::ValidatedAtRead),
+            "stale" => Ok(IndexFreshness::Stale),
+            _ => Err("unrecognized index freshness".into()),
+        }
     }
 
     pub fn load_graph(repository: &Repository) -> Result<Graph, ServiceError> {

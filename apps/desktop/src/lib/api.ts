@@ -4,6 +4,7 @@ import type {
   FilePreview,
   Graph,
   Impact,
+  IndexFreshness,
   Integration,
   Project,
   ProjectMap,
@@ -74,6 +75,8 @@ export const api = {
   add: () => invoke<number | null>("add_project"),
   remove: (id: number) => invoke<void>("remove_project", { id }),
   status: (id: number) => invoke<Status>("project_status", { id }),
+  checkIndexFreshness: (id: number) =>
+    invoke<IndexFreshness>("check_index_freshness", { id }),
   index: (id: number) =>
     invoke<Record<string, number>>("index_project", { id }),
   cancel: (id: number) => invoke<void>("cancel_indexing", { id }),

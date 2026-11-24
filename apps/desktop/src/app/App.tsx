@@ -400,7 +400,14 @@ export function App() {
             )}
           {id !== null && (
             <div key={`${id}-${view}-${sourcePath}`}>
-              {view === "Search" && <Search id={id} onOpen={openSource} />}
+              {view === "Search" && (
+                <Search
+                  id={id}
+                  onOpen={openSource}
+                  onIndex={() => index.mutate(id)}
+                  indexPending={index.isPending}
+                />
+              )}
               {view === "Code Explorer" && (
                 <Explorer id={id} initialPath={sourcePath} />
               )}

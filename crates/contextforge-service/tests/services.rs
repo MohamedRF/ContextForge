@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used)]
-use contextforge_service::{ContextForgeService, core::Repository, index, registry::Registry};
+use contextforge_service::{
+    ContextForgeService, IndexFreshness, core::Repository, index, registry::Registry,
+};
 use std::fs;
 
 #[test]
@@ -39,6 +41,55 @@ fn registration_persists_is_unique_and_removal_preserves_sources_and_index() {
     );
     assert_eq!(index::status(&repo).unwrap().files, 1);
     assert!(reopened.repository(id).is_err());
+}
+
+#[test]
+fn registered_index_freshness_observes_changes_until_reindex() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("source-λ");
+    fs::create_dir(&source).unwrap();
+    let file = source.join("lib.rs");
+    fs::write(&file, "fn original() {}\n").unwrap();
+    let registry = Registry::open(&temp.path().join("state")).unwrap();
+    let id = registry.add(&source).unwrap();
+    let repository = registry.repository(id).unwrap();
+    assert_eq!(
+        ContextForgeService::check_index_freshness(&repository).unwrap(),
+        IndexFreshness::Missing
+    );
+    assert!(!source.join(".contextforge").exists());
+
+    repository.init().unwrap();
+    let repository = registry.repository(id).unwrap();
+    index::index(&repository).unwrap();
+    assert_eq!(
+        ContextForgeService::check_index_freshness(&repository).unwrap(),
+        IndexFreshness::ValidatedAtRead
+    );
+
+    fs::write(&file, "fn replacement() {}\n").unwrap();
+    assert_eq!(
+        ContextForgeService::check_index_freshness(&repository).unwrap(),
+        IndexFreshness::Stale
+    );
+    assert!(
+        !index::search::search(&repository, "original", 10, 0)
+            .unwrap()
+            .results
+            .is_empty()
+    );
+
+    index::index(&repository).unwrap();
+    assert_eq!(
+        ContextForgeService::check_index_freshness(&repository).unwrap(),
+        IndexFreshness::ValidatedAtRead
+    );
+    assert!(
+        !index::search::search(&repository, "replacement", 10, 0)
+            .unwrap()
+            .results
+            .is_empty()
+    );
 }
 
 #[test]

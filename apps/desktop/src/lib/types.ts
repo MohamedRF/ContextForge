@@ -26,6 +26,7 @@ export interface Progress {
   total: number;
   elapsed_ms: number;
 }
+export type IndexFreshness = "missing" | "validated_at_read" | "stale";
 export interface Span {
   start_line: number;
   end_line: number;

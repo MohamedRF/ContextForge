@@ -26,6 +26,7 @@ vi.mock("../lib/api", async (importOriginal) => {
       projects: vi.fn(),
       theme: vi.fn(),
       status: vi.fn(),
+      checkIndexFreshness: vi.fn(),
       search: vi.fn(),
       add: vi.fn(),
       index: vi.fn(),
@@ -42,7 +43,7 @@ function mount() {
       client={
         new QueryClient({
           defaultOptions: {
-            queries: { retry: false },
+            queries: { retry: false, staleTime: 3000 },
             mutations: { retry: false },
           },
         })
@@ -56,6 +57,20 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.theme).mockResolvedValue("dark");
   vi.mocked(api.projects).mockResolvedValue([]);
+  vi.mocked(api.status).mockResolvedValue({
+    repository: {
+      initialized: true,
+      git_detected: true,
+      max_file_bytes: 1024,
+    },
+    index: {
+      state: "ready",
+      files: 1,
+      freshness: "not_checked",
+      schema_version: 2,
+    },
+    version: "0.1.0",
+  });
 });
 afterEach(cleanup);
 describe("Desktop navigation and native operations", () => {
@@ -90,20 +105,6 @@ describe("Desktop navigation and native operations", () => {
     vi.mocked(api.projects).mockResolvedValue([
       { id: 7, name: "fixture", path: "/fixture", available: true },
     ]);
-    vi.mocked(api.status).mockResolvedValue({
-      repository: {
-        initialized: true,
-        git_detected: true,
-        max_file_bytes: 1024,
-      },
-      index: {
-        state: "ready",
-        files: 1,
-        freshness: "not_checked",
-        schema_version: 2,
-      },
-      version: "0.1.0",
-    });
     vi.mocked(api.search).mockResolvedValue({
       results: [],
       truncated: false,
@@ -122,5 +123,57 @@ describe("Desktop navigation and native operations", () => {
       expect(api.search).toHaveBeenCalledWith(7, "authenticate", 0),
     );
     expect(await screen.findByText("No matches")).toBeInTheDocument();
+  });
+  it("checks freshness on demand, reindexes stale results, and checks again", async () => {
+    vi.mocked(api.projects).mockResolvedValue([
+      { id: 7, name: "fixture", path: "/fixture", available: true },
+    ]);
+    vi.mocked(api.checkIndexFreshness)
+      .mockResolvedValueOnce("validated_at_read")
+      .mockResolvedValueOnce("stale")
+      .mockResolvedValueOnce("validated_at_read");
+    vi.mocked(api.index).mockResolvedValue({});
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    const check = await screen.findByRole("button", {
+      name: "Check freshness",
+    });
+    const matched =
+      "The index matched eligible source files at the last check.";
+    expect(api.checkIndexFreshness).not.toHaveBeenCalled();
+    expect(screen.getByText("Index freshness unchecked")).toBeInTheDocument();
+
+    fireEvent.click(check);
+    expect(await screen.findByText(matched)).toBeInTheDocument();
+    fireEvent.click(check);
+    expect(
+      await screen.findByText(
+        "The index is stale. Search results may omit recent changes.",
+      ),
+    ).toBeInTheDocument();
+    expect(api.index).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reindex" }));
+    expect(await screen.findByText(matched)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Reindex" }),
+    ).not.toBeInTheDocument();
+    expect(api.index).toHaveBeenCalledExactlyOnceWith(7);
+    expect(vi.mocked(api.checkIndexFreshness).mock.calls).toEqual([
+      [7],
+      [7],
+      [7],
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Dashboard" }));
+    fireEvent.click(screen.getByRole("button", { name: "Go to search" }));
+    expect(screen.getByText("Index freshness unchecked")).toBeInTheDocument();
+    expect(api.checkIndexFreshness).toHaveBeenCalledTimes(3);
+    vi.mocked(api.checkIndexFreshness).mockResolvedValueOnce("missing");
+    fireEvent.click(screen.getByRole("button", { name: "Check freshness" }));
+    expect(
+      await screen.findByRole("button", { name: "Index repository" }),
+    ).toBeEnabled();
+    expect(api.checkIndexFreshness).toHaveBeenCalledTimes(4);
   });
 });

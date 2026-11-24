@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Search as SearchIcon, Copy, ArrowRight } from "lucide-react";
 import { api } from "../lib/api";
+import type { IndexFreshness } from "../lib/types";
 import {
   Code,
   Empty,
@@ -11,17 +12,29 @@ import {
   Pending,
 } from "../components/common";
 
+const freshnessMessages: Record<IndexFreshness, string> = {
+  missing: "No captured index. Index this repository to search it.",
+  validated_at_read:
+    "The index matched eligible source files at the last check.",
+  stale: "The index is stale. Search results may omit recent changes.",
+};
+
 export function Search({
   id,
   onOpen,
+  onIndex,
+  indexPending,
 }: {
   id: number;
   onOpen: (path: string) => void;
+  onIndex: () => void;
+  indexPending: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [offset, setOffset] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [checkRequested, setCheckRequested] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -38,6 +51,17 @@ export function Search({
     queryFn: () => api.search(id, debounced, offset),
     enabled: debounced.length > 0,
   });
+  const freshness = useQuery({
+    queryKey: ["index-freshness", id],
+    queryFn: () => api.checkIndexFreshness(id),
+    enabled: checkRequested,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  });
+  const checkedState =
+    checkRequested && !freshness.error ? freshness.data : undefined;
   return (
     <section>
       <div className="search-box">
@@ -56,6 +80,41 @@ export function Search({
         Exact symbols → file names → symbol prefixes → full-text relevance. All
         retrieval runs locally.
       </Notice>
+      <article className="card">
+        <div className="row spread">
+          <span className="small" role="status">
+            {freshness.isFetching
+              ? "Checking index freshness…"
+              : checkedState
+                ? freshnessMessages[checkedState]
+                : "Index freshness unchecked"}
+          </span>
+          <div className="row">
+            <button
+              className="small"
+              disabled={freshness.isFetching || indexPending}
+              onClick={() => {
+                if (checkRequested) void freshness.refetch();
+                else setCheckRequested(true);
+              }}
+            >
+              Check freshness
+            </button>
+            {(checkedState === "stale" || checkedState === "missing") && (
+              <button
+                className="small"
+                disabled={freshness.isFetching || indexPending}
+                onClick={onIndex}
+              >
+                {checkedState === "stale" ? "Reindex" : "Index repository"}
+              </button>
+            )}
+          </div>
+        </div>
+        {checkRequested && freshness.error && (
+          <Failure error={freshness.error} />
+        )}
+      </article>
       {result.isFetching && <Pending />}
       {result.error && (
         <Failure error={result.error} retry={() => void result.refetch()} />
@@ -69,8 +128,7 @@ export function Search({
       {result.data && (
         <>
           <div className="section-label">
-            {result.data.results.length} results · captured snapshot · freshness
-            not checked
+            {result.data.results.length} results · captured snapshot
           </div>
           {result.data.results.length === 0 && (
             <Empty title="No matches">

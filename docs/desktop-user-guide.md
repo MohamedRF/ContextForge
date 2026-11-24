@@ -42,6 +42,9 @@ CLI is independently usable; keeping the GUI open is unnecessary for MCP.
    pending index update, preserving the previously committed snapshot.
 4. Search a symbol, file or literal phrase. Results display source citations,
    retrieval methods and clipping. Ctrl+K / Cmd+K opens search.
+   Use **Check freshness** in Search to compare the index against eligible local
+   source files. If the index is stale, choose **Reindex** to refresh it and run
+   the check again. A successful check describes what matched at check time.
 5. Open a result to inspect current source and syntax outlines in Code Explorer.
 
 The parser currently supports Rust, Python, TypeScript/TSX and JavaScript/JSX.

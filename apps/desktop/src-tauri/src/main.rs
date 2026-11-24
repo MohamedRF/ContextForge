@@ -1,8 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use contextforge_service::{
-    ContextForgeService, ServiceError, core::Repository, graph::Direction, index, integrations,
-    parser, registry::Registry,
+    ContextForgeService, IndexFreshness, ServiceError, core::Repository, graph::Direction, index,
+    integrations, parser, registry::Registry,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -111,6 +111,17 @@ async fn project_status(id: i64, state: tauri::State<'_, State>) -> Result<Value
         let repository = registry.repository(id)?;
         Ok(json!({"repository": repository.status(), "index": index::status(&repository)?, "version": env!("CARGO_PKG_VERSION")}))
     }).await
+}
+
+#[tauri::command]
+async fn check_index_freshness(
+    id: i64,
+    state: tauri::State<'_, State>,
+) -> Result<IndexFreshness, String> {
+    work(&state, move |registry| {
+        ContextForgeService::check_index_freshness(&registry.repository(id)?)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -494,6 +505,7 @@ fn main() {
             add_project,
             remove_project,
             project_status,
+            check_index_freshness,
             index_project,
             cancel_indexing,
             search_code,

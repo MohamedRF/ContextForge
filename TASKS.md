@@ -114,3 +114,20 @@ warnings`, `cargo test --workspace --locked` (all pass, 4 MCP stdio tests),
 `cargo build --workspace --release --locked`, `npm run typecheck`,
 `npm run lint`, `npm run test` (9 tests) and `npm run build`. Not run:
 macOS/Linux validation and the other M8ven findings (out of scope).
+
+### Desktop search freshness — verified with Windows automated checks, 24 November 2026
+
+- Search can check the selected repository's index against eligible local source
+  files through the shared Rust fingerprint check. A missing or stale index has
+  an indexing action, and the check runs again after indexing in Search.
+- A Rust service regression covers a registered Unicode-path repository through
+  missing, fresh, edited and reindexed states. A desktop test covers the search
+  controls and verifies that a new check runs after returning to Search.
+- Windows GNU Rust formatting, workspace Clippy with warnings denied, workspace
+  tests and the locked release build passed. Desktop formatting, type checking,
+  lint, all 10 tests and the production frontend build passed.
+- `npm audit --audit-level=moderate` reported zero vulnerabilities. `cargo audit`
+  flagged four advisories in the existing lockfile (RUSTSEC-2026-0462,
+  RUSTSEC-2026-0544, RUSTSEC-2026-0592 and RUSTSEC-2026-0594) and seven warnings.
+- Native GUI, installer and macOS/Linux validation were not performed for this
+  change. `cargo deny` was unavailable.
