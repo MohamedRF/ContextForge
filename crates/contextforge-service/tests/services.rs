@@ -124,6 +124,32 @@ fn cancellation_rolls_back_source_and_derived_index_together() {
 }
 
 #[test]
+fn registry_at_capacity_readds_existing_but_rejects_new() {
+    let temp = tempfile::tempdir().unwrap();
+    let registry = Registry::open(&temp.path().join("state")).unwrap();
+    // Fill the registry to its 256-project limit with distinct directories.
+    let mut first_id = None;
+    for index in 0..256 {
+        let root = temp.path().join(format!("repo-{index:03}"));
+        fs::create_dir(&root).unwrap();
+        let id = registry.add(&root).unwrap();
+        if index == 0 {
+            first_id = Some((id, root));
+        }
+    }
+    assert_eq!(registry.list().unwrap().len(), 256);
+    // Re-adding an existing repository at capacity must still return its id.
+    let (id, root) = first_id.unwrap();
+    assert_eq!(registry.add(&root).unwrap(), id);
+    assert_eq!(registry.list().unwrap().len(), 256);
+    // A genuinely new repository at capacity is rejected.
+    let overflow = temp.path().join("repo-overflow");
+    fs::create_dir(&overflow).unwrap();
+    assert!(registry.add(&overflow).is_err());
+    assert_eq!(registry.list().unwrap().len(), 256);
+}
+
+#[test]
 fn registry_handles_missing_roots_and_rejects_future_schema() {
     let temp = tempfile::tempdir().unwrap();
     let registry = Registry::open(&temp.path().join("state")).unwrap();

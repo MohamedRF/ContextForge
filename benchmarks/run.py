@@ -38,49 +38,72 @@ def windows_usage(process):
             "cpu_seconds": (ticks(times[2]) + ticks(times[3])) / 10_000_000}
 
 
-def _rustest_children():
-    import resource
-    return resource.getrusage(resource.RUSAGE_CHILDREN)
+def _wait4():
+    """Return os.wait4 when available, else None.
 
-
-def unix_usage(before):
-    """Process resource usage on Unix via RUSAGE_CHILDREN.
-
-    cpu_seconds is the delta for this child (utime+stime); peak_rss_bytes is the
-    peak of the largest waited child so far. ru_maxrss is KiB on Linux, bytes on
-    macOS. Returns None fields when resource data is unavailable.
+    os.wait4 reaps a specific child and reports that child's own resource usage,
+    so peak RSS does not carry forward from earlier operations the way
+    resource.getrusage(RUSAGE_CHILDREN).ru_maxrss does.
     """
-    try:
-        import resource
-        after = _rustest_children()
-    except Exception:
+    return getattr(os, "wait4", None)
+
+
+def rusage_metrics(usage):
+    """Convert a per-child rusage struct to peak RSS bytes and CPU seconds.
+
+    ru_maxrss is KiB on Linux and bytes on macOS. Returns None fields when the
+    platform cannot provide per-child usage.
+    """
+    if usage is None:
         return {"peak_rss_bytes": None, "cpu_seconds": None}
-    cpu_seconds = (after.ru_utime - before.ru_utime) + (after.ru_stime - before.ru_stime)
-    if cpu_seconds < 0:
-        cpu_seconds = 0.0
     multiplier = 1024 if sys.platform.startswith("linux") else 1
-    return {"peak_rss_bytes": after.ru_maxrss * multiplier,
+    cpu_seconds = usage.ru_utime + usage.ru_stime
+    return {"peak_rss_bytes": usage.ru_maxrss * multiplier,
             "cpu_seconds": cpu_seconds}
+
+
+def reap_child(process, timeout):
+    """Wait for a child, returning (timed_out, per_child_usage_or_None).
+
+    On Unix with os.wait4, the child is reaped here and its own rusage captured.
+    Otherwise Popen.wait is used and usage is unavailable (None).
+    """
+    wait4 = _wait4()
+    if wait4 is None:
+        try:
+            process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+            return True, None
+        return False, None
+    deadline = time.monotonic() + timeout
+    while True:
+        pid, status, usage = wait4(process.pid, os.WNOHANG)
+        if pid == process.pid:
+            process.returncode = os.waitstatus_to_exitcode(status)
+            return False, usage
+        if time.monotonic() >= deadline:
+            process.kill()
+            wait4(process.pid, 0)
+            return True, None
+        time.sleep(0.01)
 
 
 def invoke(binary, root, args):
     started = time.perf_counter()
-    usage_before = _rustest_children() if os.name != "nt" else None
     # File-backed pipes avoid output deadlocks while keeping process memory separate.
     with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
         process = subprocess.Popen([str(binary), "--root", str(root), "--json", *args],
                                    stdout=output, stderr=errors)
-        try:
-            process.wait(timeout=120)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
-            raise RuntimeError("benchmark command exceeded 120 seconds") from None
+        timed_out, child_usage = reap_child(process, 120)
+        if timed_out:
+            raise RuntimeError("benchmark command exceeded 120 seconds")
         elapsed = time.perf_counter() - started
         if os.name == "nt":
             usage = windows_usage(process)
         else:
-            usage = unix_usage(usage_before)
+            usage = rusage_metrics(child_usage)
         usage["cpu_percent_one_core"] = (
             usage["cpu_seconds"] / elapsed * 100 if usage["cpu_seconds"] is not None else None)
         output.seek(0)
@@ -174,7 +197,7 @@ def main():
                       "python": platform.python_version(), "logical_cpus": os.cpu_count(),
                       "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
                       "binary_version": subprocess.check_output([str(binary), "--version"], text=True).strip(),
-                      "measurement": "fresh CLI process wall time including startup; Windows GetProcessMemoryInfo/GetProcessTimes, Unix resource.getrusage(RUSAGE_CHILDREN) for peak RSS and CPU time",
+                      "measurement": "fresh CLI process wall time including startup; Windows GetProcessMemoryInfo/GetProcessTimes, Unix per-child os.wait4 rusage (peak RSS and CPU time, no RUSAGE_CHILDREN carryover)",
                       "records": records}, indent=2))
 
 

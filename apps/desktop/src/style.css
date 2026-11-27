@@ -702,6 +702,10 @@ progress {
   display: flex;
   min-height: 20px;
 }
+.code > div.cited {
+  background: color-mix(in srgb, var(--accent, #4f8cff) 18%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent, #4f8cff);
+}
 .code code {
   color: var(--fg);
 }

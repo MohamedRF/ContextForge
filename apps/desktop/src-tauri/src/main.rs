@@ -248,6 +248,7 @@ fn preview(repository: &Repository, path: &str, offset: usize) -> Result<Value, 
         return Err("ineligible source path".into());
     }
     let source = repository.read_source(Path::new(path))?;
+    let fingerprint = index::fingerprint(source.as_bytes());
     let lines: Vec<_> = source.lines().skip(offset).take(201).collect();
     // Bound both lines and bytes returned to the webview.
     let mut text = String::new();
@@ -261,7 +262,7 @@ fn preview(repository: &Repository, path: &str, offset: usize) -> Result<Value, 
         count += 1;
     }
     Ok(
-        json!({"path": path, "offset": offset, "text": text, "lines": count, "has_more": lines.len() > count, "outline": parser::analyze(repository, Path::new(path), 500)?}),
+        json!({"path": path, "offset": offset, "text": text, "lines": count, "has_more": lines.len() > count, "fingerprint": fingerprint, "outline": parser::analyze(repository, Path::new(path), 500)?}),
     )
 }
 

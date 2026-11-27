@@ -115,6 +115,54 @@ warnings`, `cargo test --workspace --locked` (all pass, 4 MCP stdio tests),
 `npm run lint`, `npm run test` (9 tests) and `npm run build`. Not run:
 macOS/Linux validation and the other M8ven findings (out of scope).
 
+### Improvement batch — verified on Windows, 27 November 2026 (Milestones still open)
+
+- **Registry capacity edge case (Phase 2):** `Registry::add` now performs the
+  duplicate lookup and the capacity decision in one IMMEDIATE transaction. At the
+  256-project limit, re-adding an existing repository returns its id instead of a
+  spurious "limit reached" error; a genuinely new repository at capacity is still
+  rejected. New regression `registry_at_capacity_readds_existing_but_rejects_new`
+  fills the registry to 256, re-adds an existing repo, and confirms a new one is
+  rejected.
+- **CI gaps and dependency audit (Phase 2):** CI now runs the frontend
+  `format:check` and a dedicated `cargo audit` job. A repository-root `audit.toml`
+  records the policy: vulnerabilities always fail; accepted informational warnings
+  (unmaintained/unsound/yanked transitive Tauri/rmcp dependencies) are documented
+  and re-triaged on lockfile changes. Compatible lockfile updates resolved all four
+  advisories recorded previously — libz-sys 1.1.33 (RUSTSEC-2026-0544), cookie
+  0.18.3 (RUSTSEC-2026-0594), url 2.5.9 (RUSTSEC-2026-0592) and rmcp 3.9.0
+  (RUSTSEC-2026-0462). `cargo audit` now exits 0 with seven documented warnings
+  (chrono, proc-macro-error, zbus_names, zvariant, zvariant_derive, glib,
+  async-executor). Affected shipped paths: libz-sys via libgit2-sys/git2 (CLI,
+  service, desktop); cookie/url via tauri (desktop, all OS); rmcp (CLI stdio
+  server, not the Streamable HTTP client the advisory covers).
+- **Benchmark peak RSS (Phase 4):** `benchmarks/run.py` now reaps each child with
+  per-child `os.wait4` rusage on Unix, so peak RSS is the operation's own
+  `ru_maxrss` and no longer carries forward from earlier operations via
+  `RUSAGE_CHILDREN`. Per-operation CPU and wall time are preserved. Windows
+  GetProcessMemoryInfo path is unchanged; a 4-file Windows smoke run passes and
+  `python -m py_compile` is clean. The Unix `os.wait4` path was not executed on
+  this Windows host.
+- **Reliable desktop citations (Phase 1):** Citations now carry cited path,
+  line/range, source kind and captured fingerprint through Search, Dependencies,
+  Git Impact and Context Builder. `file_preview` returns the current source
+  fingerprint so Code Explorer can verify a citation: on a match it opens at the
+  cited line and highlights the range; when the file has changed or is gone it
+  shows the captured snippet and explains why it differs from current source, so
+  deleted files and historical revisions keep their original captured context.
+  Search and Context Builder citations carry fingerprints (verified); Dependencies
+  and Git Impact citations carry path/line and open at that line. New
+  `Explorer.test.tsx` covers matching, edited and deleted files.
+
+Checks performed on Windows x86_64 GNU (Rust 1.99.1, Node 24): `cargo fmt
+--all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D
+warnings`, `cargo test --workspace --locked` (all pass), `cargo audit` (exit 0,
+seven documented warnings), `npm run format:check`, `npm run typecheck`, `npm run
+lint`, `npm run test` (13 tests) and `npm run build`. Unavailable on this host:
+Unix/macOS benchmark execution, macOS/Linux GUI, clean-machine installer test,
+signing/notarization, `cargo deny`, and real Claude/Codex sessions. No milestone
+checkbox is marked done; Milestones B–E remain open.
+
 ### Desktop search freshness — verified with Windows automated checks, 24 November 2026
 
 - Search can check the selected repository's index against eligible local source

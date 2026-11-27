@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Search as SearchIcon, Copy, ArrowRight } from "lucide-react";
 import { api } from "../lib/api";
-import type { IndexFreshness } from "../lib/types";
+import type { Citation, Hit, IndexFreshness } from "../lib/types";
 import {
   Code,
   Empty,
@@ -11,6 +11,17 @@ import {
   Notice,
   Pending,
 } from "../components/common";
+
+function hitCitation(hit: Hit): Citation {
+  return {
+    path: hit.path,
+    startLine: hit.span.start_line,
+    endLine: hit.span.end_line,
+    fingerprint: hit.fingerprint,
+    snippet: hit.snippet,
+    sourceKind: "search",
+  };
+}
 
 const freshnessMessages: Record<IndexFreshness, string> = {
   missing: "No captured index. Index this repository to search it.",
@@ -26,7 +37,7 @@ export function Search({
   indexPending,
 }: {
   id: number;
-  onOpen: (path: string) => void;
+  onOpen: (citation: Citation) => void;
   onIndex: () => void;
   indexPending: boolean;
 }) {
@@ -139,11 +150,7 @@ export function Search({
             {result.data.results.map((hit, i) => (
               <article className="card result" key={`${hit.path}-${i}`}>
                 <div className="row spread">
-                  <Evidence
-                    path={hit.path}
-                    line={hit.span.start_line}
-                    onOpen={onOpen}
-                  />
+                  <Evidence citation={hitCitation(hit)} onOpen={onOpen} />
                   <span className="badge">{hit.method}</span>
                 </div>
                 <h3>
@@ -167,7 +174,10 @@ export function Search({
                   >
                     <Copy size={13} /> Copy result
                   </button>
-                  <button className="small" onClick={() => onOpen(hit.path)}>
+                  <button
+                    className="small"
+                    onClick={() => onOpen(hitCitation(hit))}
+                  >
                     View source <ArrowRight size={13} />
                   </button>
                 </div>

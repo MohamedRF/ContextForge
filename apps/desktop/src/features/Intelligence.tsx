@@ -9,14 +9,14 @@ import {
   Notice,
   Pending,
 } from "../components/common";
-import type { ContextPackage, Graph, Visit } from "../lib/types";
+import type { Citation, ContextPackage, Graph, Visit } from "../lib/types";
 
 export function Dependencies({
   id,
   onOpen,
 }: {
   id: number;
-  onOpen: (path: string) => void;
+  onOpen: (citation: Citation) => void;
 }) {
   const [selector, setSelector] = useState("");
   const [incoming, setIncoming] = useState(false);
@@ -103,8 +103,11 @@ export function Dependencies({
                     <strong>{visit.node.qualified_name}</strong>
                     <p>
                       <Evidence
-                        path={visit.node.path}
-                        line={visit.node.span?.start_line}
+                        citation={{
+                          path: visit.node.path,
+                          startLine: visit.node.span?.start_line,
+                          sourceKind: "dependency",
+                        }}
                         onOpen={onOpen}
                       />
                     </p>
@@ -131,8 +134,12 @@ export function Dependencies({
                   {edge.status} · {edge.kind}
                 </span>{" "}
                 <Evidence
-                  path={edge.path}
-                  line={edge.span?.start_line}
+                  citation={{
+                    path: edge.path,
+                    startLine: edge.span?.start_line,
+                    snippet: edge.text,
+                    sourceKind: "dependency",
+                  }}
                   onOpen={onOpen}
                 />
                 <pre>{edge.text}</pre>
@@ -255,7 +262,7 @@ function Visits({
 }: {
   title: string;
   visits: Visit[];
-  onOpen: (path: string) => void;
+  onOpen: (citation: Citation) => void;
 }) {
   return (
     <section className="card">
@@ -268,8 +275,11 @@ function Visits({
         visits.map((visit, i) => (
           <p key={i}>
             <Evidence
-              path={visit.node.path}
-              line={visit.node.span?.start_line}
+              citation={{
+                path: visit.node.path,
+                startLine: visit.node.span?.start_line,
+                sourceKind: "impact",
+              }}
               onOpen={onOpen}
             />{" "}
             <span className="small">{visit.node.qualified_name}</span>
@@ -285,7 +295,7 @@ export function GitImpact({
   onOpen,
 }: {
   id: number;
-  onOpen: (path: string) => void;
+  onOpen: (citation: Citation) => void;
 }) {
   const [mode, setMode] = useState("unstaged");
   const [base, setBase] = useState("main");
@@ -343,7 +353,11 @@ export function GitImpact({
             <article key={i} className="card">
               <div className="row spread">
                 <Evidence
-                  path={change.new_path ?? change.old_path ?? ""}
+                  citation={{
+                    path: change.new_path ?? change.old_path ?? "",
+                    startLine: change.hunks[0]?.new_start,
+                    sourceKind: change.new_path ? "impact" : "history",
+                  }}
                   onOpen={onOpen}
                 />
                 <span className="badge">{change.kind}</span>
@@ -389,8 +403,12 @@ export function GitImpact({
                   {edge.kind} · {edge.status}
                 </span>{" "}
                 <Evidence
-                  path={edge.path}
-                  line={edge.span?.start_line}
+                  citation={{
+                    path: edge.path,
+                    startLine: edge.span?.start_line,
+                    snippet: edge.text,
+                    sourceKind: "impact",
+                  }}
                   onOpen={onOpen}
                 />
                 <pre>{edge.text}</pre>
@@ -420,7 +438,7 @@ export function ContextBuilder({
   onOpen,
 }: {
   id: number;
-  onOpen: (path: string) => void;
+  onOpen: (citation: Citation) => void;
 }) {
   const [query, setQuery] = useState("");
   const [budget, setBudget] = useState(4000);
@@ -517,8 +535,14 @@ export function ContextBuilder({
             <article className="card result" key={i}>
               <div className="row spread">
                 <Evidence
-                  path={item.path}
-                  line={item.span.start_line}
+                  citation={{
+                    path: item.path,
+                    startLine: item.span.start_line,
+                    endLine: item.span.end_line,
+                    fingerprint: item.fingerprint,
+                    snippet: item.snippet,
+                    sourceKind: "context",
+                  }}
                   onOpen={onOpen}
                 />
                 <span className="badge">{item.confidence}</span>

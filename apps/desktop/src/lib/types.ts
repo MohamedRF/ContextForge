@@ -41,6 +41,18 @@ export interface Hit {
   span: Span;
   method: string;
   snippet_truncated: boolean;
+  fingerprint: string;
+}
+/** Evidence carried through desktop navigation so a citation can be verified
+ * against current source and shown with its original context when it differs. */
+export interface Citation {
+  path: string;
+  startLine?: number;
+  endLine?: number;
+  fingerprint?: string;
+  snippet?: string;
+  sourceKind:
+    "search" | "dependency" | "impact" | "context" | "history" | "file";
 }
 export interface SearchResults {
   results: Hit[];
@@ -64,6 +76,7 @@ export interface FilePreview {
   offset: number;
   lines: number;
   has_more: boolean;
+  fingerprint: string;
   outline: Outline;
 }
 export interface Node {
@@ -123,6 +136,7 @@ export interface ContextPackage {
     span: Span;
     reason: string;
     confidence: string;
+    fingerprint: string;
   }[];
   estimated_tokens: number;
   budget_tokens: number;

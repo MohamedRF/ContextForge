@@ -1,0 +1,29 @@
+# Reproducible cargo-audit policy for ContextForge.
+#
+# Run from the repository root:  cargo audit
+# (cargo-audit reads this file automatically; no extra flags required.)
+#
+# Policy:
+#   * Known vulnerabilities ALWAYS fail the check. No advisory is ignored here.
+#   * The warning classes below are accepted as informational only. They are
+#     transitive dependencies of the desktop (tauri) and MCP (rmcp) stacks that
+#     we do not control directly; none has a patched upstream release that the
+#     current dependency graph can adopt. They are recorded, not suppressed as
+#     vulnerabilities, and must be re-triaged whenever the lockfile changes.
+#
+# Accepted informational warnings (as of the lockfile recorded in TASKS.md):
+#   RUSTSEC-2026-0543  chrono        unmaintained  (via rmcp/schemars)
+#   RUSTSEC-2024-0370  proc-macro-error unmaintained (transitive, tauri build)
+#   RUSTSEC-2026-0371  zbus_names    unmaintained  (Linux desktop only)
+#   RUSTSEC-2026-0370  zvariant      unmaintained  (Linux desktop only)
+#   RUSTSEC-2026-0372  zvariant_derive unmaintained (Linux desktop only)
+#   RUSTSEC-2024-0429  glib          unsound       (Linux desktop only)
+#   (yanked)           async-executor yanked       (transitive, Linux desktop)
+
+[advisories]
+# No vulnerabilities are ignored. Any new advisory fails CI.
+ignore = []
+
+# These warning categories are reported but do not fail the build. Anything
+# outside this list (including a new vulnerability) still fails.
+informational_warnings = ["unmaintained", "unsound", "yanked"]

@@ -85,18 +85,30 @@ impl Registry {
             .unwrap_or(text);
         let mut connection = self.connection()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let count: u32 =
-            transaction.query_row("SELECT count(id) FROM projects", [], |row| row.get(0))?;
-        if count >= 256 {
-            return Err("project registry limit reached (256)".into());
-        }
-        transaction.execute(
-            "INSERT INTO projects(path,name) VALUES (?1,?2) ON CONFLICT(path) DO NOTHING",
-            params![text, name],
-        )?;
-        let id = transaction.query_row("SELECT id FROM projects WHERE path=?1", [text], |row| {
-            row.get(0)
-        })?;
+        // Lookup and capacity decision share one transaction so a concurrent add
+        // cannot slip past the limit, and re-adding an existing repository at the
+        // limit still returns its id instead of a spurious "limit reached" error.
+        let existing: Option<i64> = transaction
+            .query_row("SELECT id FROM projects WHERE path=?1", [text], |row| {
+                row.get(0)
+            })
+            .ok();
+        let id = if let Some(id) = existing {
+            id
+        } else {
+            let count: u32 =
+                transaction.query_row("SELECT count(id) FROM projects", [], |row| row.get(0))?;
+            if count >= 256 {
+                return Err("project registry limit reached (256)".into());
+            }
+            transaction.execute(
+                "INSERT INTO projects(path,name) VALUES (?1,?2)",
+                params![text, name],
+            )?;
+            transaction.query_row("SELECT id FROM projects WHERE path=?1", [text], |row| {
+                row.get(0)
+            })?
+        };
         transaction.commit()?;
         Ok(id)
     }

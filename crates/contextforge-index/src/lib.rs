@@ -80,6 +80,13 @@ fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
+/// SHA-256 fingerprint of source bytes, identical to the value stored at index
+/// capture. Desktop navigation uses it to decide whether current source still
+/// matches a citation's captured snapshot.
+pub fn fingerprint(bytes: &[u8]) -> String {
+    digest(bytes)
+}
+
 fn identity(repository: &Repository) -> String {
     // Encoded native bytes preserve non-UTF-8 root identity without lossy conversion.
     digest(repository.root().as_os_str().as_encoded_bytes())

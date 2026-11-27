@@ -21,6 +21,16 @@ Tests construct independent temporary repositories, including Unicode paths, inv
 
 Run `cargo audit` / `cargo deny check` when installed; do not claim they ran if unavailable. Build/test each OS before adding platform claims. Keep changes focused, review the full diff, and follow the [security model](security.md) when handling source content.
 
+### Dependency audit policy
+
+`cargo audit` is a required CI job (`.github/workflows/ci.yml`, `audit` job) and
+reads the repository-root `audit.toml` for its policy. Known vulnerabilities
+always fail; the accepted informational warnings (unmaintained/unsound/yanked
+transitive dependencies of the Tauri and rmcp stacks) are documented in that file
+and must be re-triaged whenever `Cargo.lock` changes. `cargo deny` is the intended
+license/advisory tool but is not installed in every environment; its absence is
+recorded rather than treated as a clean result.
+
 ## Installing a local build
 
 ```sh

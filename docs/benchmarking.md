@@ -62,10 +62,16 @@ Median wall time in milliseconds:
 | 1000 | 3297.53 | 965.87 | 998.49 | 35.04 | 493.83 | 54.35 | 55.97 |
 
 Resource metrics use native GetProcessMemoryInfo/GetProcessTimes on Windows
-after each child exits, and `resource.getrusage(RUSAGE_CHILDREN)` on Unix:
-peak RSS (KiB on Linux converted to bytes, bytes on macOS) and kernel+user
-CPU time. CPU percent in the raw report is CPU seconds / wall seconds × 100,
-relative to one logical core; it is not total-machine CPU utilization.
+after each child exits, and per-child `os.wait4` rusage on Unix. `os.wait4`
+reaps the specific child and reports that child's own `ru_maxrss`, so peak RSS
+does not carry forward from earlier operations the way cumulative
+`resource.getrusage(RUSAGE_CHILDREN).ru_maxrss` would. `ru_maxrss` is KiB on
+Linux (converted to bytes) and bytes on macOS; CPU time is kernel+user seconds.
+CPU percent in the raw report is CPU seconds / wall seconds × 100, relative to
+one logical core; it is not total-machine CPU utilization. The Unix `os.wait4`
+path requires a Unix host with `os.wait4` (standard on Linux and macOS); it was
+not executed on the Windows development host and remains to be verified on
+Linux and macOS.
 
 | Files | Maximum cold-index peak working set | Median cold CPU seconds | First-trial index bytes |
 |---|---:|---:|---:|

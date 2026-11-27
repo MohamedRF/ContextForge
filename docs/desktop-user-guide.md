@@ -46,6 +46,14 @@ CLI is independently usable; keeping the GUI open is unnecessary for MCP.
    source files. If the index is stale, choose **Reindex** to refresh it and run
    the check again. A successful check describes what matched at check time.
 5. Open a result to inspect current source and syntax outlines in Code Explorer.
+   Citations carry the cited path, line/range, source kind and captured
+   fingerprint. When the current file still matches the captured fingerprint,
+   Code Explorer opens at the cited line and highlights the range. If the file
+   has changed or is gone, the captured snippet is shown with an explanation of
+   why it differs from current source; a deleted file or historical revision
+   keeps its original captured context. Search and Context Builder citations
+   carry fingerprints and are verified; Dependencies and Git Impact citations
+   carry the cited path/line and open at that line.
 
 The parser currently supports Rust, Python, TypeScript/TSX and JavaScript/JSX.
 Discovery/indexing is capped at 1,000 eligible files and 64 MiB input per snapshot.
@@ -78,9 +86,11 @@ serialized UTF-8 bytes / 4 rounded up, not an exact model tokenizer. Truncation,
 inclusion reasons and confidence remain visible. Save copied output in your
 editor when a persistent context artifact is needed.
 
-Search/graph/context evidence is captured data whose freshness is not implicitly
-verified. Code Explorer reads current source; re-index explicitly after changes.
-There is no automatic refresh daemon, semantic embedding provider or cloud LLM.
+Search/graph/context evidence is captured data. Code Explorer verifies a
+citation's captured fingerprint against current source and highlights the cited
+range when it matches; otherwise it shows the captured snippet and explains the
+difference. Re-index explicitly after changes. There is no automatic refresh
+daemon, semantic embedding provider or cloud LLM.
 
 ## MCP integration manager
 

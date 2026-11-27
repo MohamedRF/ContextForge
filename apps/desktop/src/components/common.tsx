@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, LoaderCircle, SearchX } from "lucide-react";
 import { errorMessage } from "../lib/api";
+import type { Citation } from "../lib/types";
 
 export function Empty({
   title,
@@ -43,21 +44,36 @@ export function Failure({
 export function Notice({ children }: { children: ReactNode }) {
   return <p className="notice">{children}</p>;
 }
-export function Code({ text, start = 1 }: { text: string; start?: number }) {
+export function Code({
+  text,
+  start = 1,
+  highlight,
+}: {
+  text: string;
+  start?: number;
+  highlight?: { start: number; end: number };
+}) {
   return (
     <pre className="code">
-      {text.split("\n").map((line, i) => (
-        <div key={i}>
-          <span className="line-number">{start + i}</span>
-          <code>{highlight(line || " ")}</code>
-        </div>
-      ))}
+      {text.split("\n").map((line, i) => {
+        const number = start + i;
+        const active =
+          highlight != null &&
+          number >= highlight.start &&
+          number <= highlight.end;
+        return (
+          <div key={i} className={active ? "code-line cited" : "code-line"}>
+            <span className="line-number">{number}</span>
+            <code>{highlightLine(line || " ")}</code>
+          </div>
+        );
+      })}
     </pre>
   );
 }
 
 // Lexical presentation only. React escapes all source tokens; no source HTML is injected.
-function highlight(line: string): ReactNode[] {
+function highlightLine(line: string): ReactNode[] {
   const tokens = line.split(
     /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/.*|#.*|\b(?:pub|fn|let|mut|impl|struct|enum|use|mod|return|if|else|match|async|await|const|function|class|import|export|from|def|self|for|while|true|false|None|null|type|interface)\b|\b\d+\b)/g,
   );
@@ -79,18 +95,24 @@ function highlight(line: string): ReactNode[] {
   });
 }
 export function Evidence({
-  path,
-  line,
+  citation,
   onOpen,
 }: {
-  path: string;
-  line?: number;
-  onOpen: (path: string) => void;
+  citation: Citation;
+  onOpen: (citation: Citation) => void;
 }) {
   return (
-    <button className="text-button mono" onClick={() => onOpen(path)}>
-      {path}
-      {line ? `:${line}` : ""}
+    <button
+      className="text-button mono"
+      onClick={() => onOpen(citation)}
+      title={
+        citation.fingerprint
+          ? `Captured fingerprint ${citation.fingerprint.slice(0, 12)}`
+          : undefined
+      }
+    >
+      {citation.path}
+      {citation.startLine ? `:${citation.startLine}` : ""}
     </button>
   );
 }

@@ -25,7 +25,10 @@
   clean-machine or installer-lifecycle behavior.
 - Benchmarks are tiny synthetic cyclic name tasks, three samples per size on one
   host. They demonstrate measurements and regression behavior, not general code
-  understanding quality, token savings or downstream task success.
+  understanding quality, token savings or downstream task success. Unix peak RSS
+  uses per-child `os.wait4` (no `RUSAGE_CHILDREN` carryover); the Unix path was
+  not executed on the Windows development host and remains to be verified on
+  Linux and macOS.
 - Published binaries are an unsigned desktop developer preview. No crates.io
   packages, clean-machine installs, HTTP transport, embeddings, native harness
   plugins or autonomous agent memory are provided.

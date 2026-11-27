@@ -25,7 +25,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { api, errorMessage } from "../lib/api";
-import type { Progress, Theme } from "../lib/types";
+import type { Citation, Progress, Theme } from "../lib/types";
 import { Empty, Failure, Notice, Pending } from "../components/common";
 import { Search } from "../features/Search";
 import { Explorer } from "../features/Explorer";
@@ -66,7 +66,7 @@ export function App() {
   const [view, setView] = useState<View>("Dashboard");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [collapsed, setCollapsed] = useState(false);
-  const [sourcePath, setSourcePath] = useState("");
+  const [citation, setCitation] = useState<Citation | null>(null);
   const [toast, setToast] = useState("");
   const [progress, setProgress] = useState<Record<number, Progress>>({});
   const [systemDark, setSystemDark] = useState(
@@ -185,8 +185,8 @@ export function App() {
       .selectProject(projectId)
       .catch((error) => setToast(errorMessage(error)));
   }
-  function openSource(path: string) {
-    setSourcePath(path);
+  function openSource(next: Citation) {
+    setCitation(next);
     setView("Code Explorer");
   }
   const activeProgress = id === null ? undefined : progress[id];
@@ -272,7 +272,7 @@ export function App() {
               value={id ?? ""}
               onChange={(event) => {
                 chooseProject(Number(event.target.value));
-                setSourcePath("");
+                setCitation(null);
               }}
             >
               {!projects.data?.length && (
@@ -399,7 +399,7 @@ export function App() {
               </Empty>
             )}
           {id !== null && (
-            <div key={`${id}-${view}-${sourcePath}`}>
+            <div key={`${id}-${view}-${citation?.path ?? ""}`}>
               {view === "Search" && (
                 <Search
                   id={id}
@@ -409,7 +409,7 @@ export function App() {
                 />
               )}
               {view === "Code Explorer" && (
-                <Explorer id={id} initialPath={sourcePath} />
+                <Explorer id={id} citation={citation} onOpen={openSource} />
               )}
               {view === "Dependencies" && (
                 <Dependencies id={id} onOpen={openSource} />
