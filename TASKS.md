@@ -160,6 +160,15 @@ macOS/Linux validation and the other M8ven findings (out of scope).
   patterns / per-file size). Desktop Explorer surfaces the reason. Core test
   asserts the `file_limit` reason. Scoped/monorepo indexing and limit-raising
   remain future work pending profiling.
+- **Search filters (Phase 6):** The shared Rust search gained optional path
+  (case-insensitive substring), language and symbol-kind filters via
+  `search::search_filtered`; `search::search` is unchanged and preserves the
+  default ranking. A `kind` filter restricts results to symbol hits. Exposed as
+  `--path/--language/--kind` on the CLI `search` command and optional
+  `path`/`language`/`kind` on the MCP `search_context` tool; existing contracts
+  and defaults are unchanged. Index and CLI regression tests cover language and
+  kind filtering and rejection of an unsupported language. Graph alias/re-export
+  resolution and published before/after benchmarks remain future work.
 
 Checks performed on Windows x86_64 GNU (Rust 1.99.1, Node 24): `cargo fmt
 --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D

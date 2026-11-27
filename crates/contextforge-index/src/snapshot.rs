@@ -61,7 +61,15 @@ pub fn retrieve(repository: &Repository, queries: &[String]) -> Result<Retrieval
     }
     let searches = queries
         .iter()
-        .map(|query| crate::search::search_snapshot(&transaction, query, 50, 0))
+        .map(|query| {
+            crate::search::search_snapshot(
+                &transaction,
+                query,
+                50,
+                0,
+                &crate::search::Filters::default(),
+            )
+        })
         .collect::<Result<_, _>>()?;
     Ok(Retrieval { files, searches })
 }

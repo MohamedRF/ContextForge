@@ -99,6 +99,15 @@ enum Command {
         limit: u16,
         #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u16).range(0..=10000))]
         offset: u16,
+        /// Restrict to file paths containing this substring (case-insensitive).
+        #[arg(long)]
+        path: Option<String>,
+        /// Restrict to a source language.
+        #[arg(long, value_parser = ["rust", "python", "typescript", "javascript"])]
+        language: Option<String>,
+        /// Restrict to an exact symbol kind (excludes file-level hits).
+        #[arg(long)]
+        kind: Option<String>,
     },
     /// Outline current source definitions and unresolved syntax occurrences.
     Analyze {
@@ -312,12 +321,21 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             query,
             limit,
             offset,
+            path,
+            language,
+            kind,
         } => {
-            let results = contextforge_index::search::search(
+            let filters = contextforge_index::search::Filters {
+                path,
+                language,
+                kind,
+            };
+            let results = contextforge_index::search::search_filtered(
                 &repository,
                 &query,
                 usize::from(limit),
                 usize::from(offset),
+                &filters,
             )?;
             if cli.json {
                 println!("{}", serde_json::to_string(&results)?);

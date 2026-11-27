@@ -199,3 +199,59 @@ fn indexed_search_requires_explicit_index_and_returns_cited_json() {
     assert!(!output.stdout.contains(&0x1b));
     assert!(String::from_utf8_lossy(&output.stderr).contains("freshness not checked"));
 }
+
+#[test]
+fn search_filters_narrow_results_by_language_and_kind() {
+    let temp = tempdir().unwrap();
+    fs::write(temp.path().join("garden.rs"), "pub fn water() {}\n").unwrap();
+    fs::write(temp.path().join("notes.py"), "# water\ndef other(): pass\n").unwrap();
+    for command in ["init", "index"] {
+        let output = run(temp.path(), &["--root", ".", command]);
+        assert!(output.status.success());
+    }
+    // Language filter keeps only the Python file.
+    let python = run(
+        temp.path(),
+        &[
+            "--root",
+            ".",
+            "--json",
+            "search",
+            "water",
+            "--language",
+            "python",
+        ],
+    );
+    assert!(python.status.success());
+    let value: serde_json::Value = serde_json::from_slice(&python.stdout).unwrap();
+    assert!(!value["results"].as_array().unwrap().is_empty());
+    assert!(
+        value["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|hit| hit["path"] == "notes.py")
+    );
+    // Kind filter restricts to symbol hits of that kind.
+    let functions = run(
+        temp.path(),
+        &[
+            "--root", ".", "--json", "search", "water", "--kind", "function",
+        ],
+    );
+    assert!(functions.status.success());
+    let value: serde_json::Value = serde_json::from_slice(&functions.stdout).unwrap();
+    assert!(
+        value["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|hit| hit["kind"] == "function")
+    );
+    // An unsupported language is rejected by the argument parser.
+    let invalid = run(
+        temp.path(),
+        &["--root", ".", "search", "water", "--language", "cobol"],
+    );
+    assert!(!invalid.status.success());
+}

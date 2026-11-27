@@ -51,6 +51,15 @@ struct SearchParameters {
     /// Result offset, 0–10000; defaults to zero.
     #[schemars(range(min = 0, max = 10000))]
     offset: Option<usize>,
+    /// Restrict to file paths containing this substring (case-insensitive).
+    #[schemars(length(min = 1, max = 256))]
+    path: Option<String>,
+    /// Restrict to a source language: rust, python, typescript or javascript.
+    #[schemars(length(min = 1, max = 32))]
+    language: Option<String>,
+    /// Restrict to an exact symbol kind (excludes file-level hits).
+    #[schemars(length(min = 1, max = 64))]
+    kind: Option<String>,
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -277,11 +286,17 @@ impl ContextForge {
         let repository = self.repository.clone();
         let task = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            contextforge_index::search::search(
+            let filters = contextforge_index::search::Filters {
+                path: parameters.path,
+                language: parameters.language,
+                kind: parameters.kind,
+            };
+            contextforge_index::search::search_filtered(
                 &repository,
                 &parameters.query,
                 parameters.limit.unwrap_or(20),
                 parameters.offset.unwrap_or(0),
+                &filters,
             )
         });
         let results = wait_worker(task, context.ct.cancelled(), Duration::from_secs(10))

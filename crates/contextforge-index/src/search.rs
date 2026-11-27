@@ -2,9 +2,45 @@
 use crate::{Error, connection, identity, verify_schema};
 use contextforge_core::Repository;
 use contextforge_parser::Span;
-use rusqlite::params;
+use rusqlite::{ToSql, params_from_iter};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Optional post-retrieval filters applied inside the shared Rust search.
+/// Defaults (all `None`) preserve the existing unfiltered ranking and contracts.
+#[derive(Debug, Clone, Default)]
+pub struct Filters {
+    /// Case-insensitive path substring (1–256 bytes, no control characters).
+    pub path: Option<String>,
+    /// Exact source language: rust, python, typescript or javascript.
+    pub language: Option<String>,
+    /// Exact symbol kind (only symbol hits carry a kind).
+    pub kind: Option<String>,
+}
+
+impl Filters {
+    fn validate(&self) -> Result<(), Error> {
+        if let Some(path) = &self.path
+            && (path.is_empty() || path.len() > 256 || path.chars().any(char::is_control))
+        {
+            return Err(Error::InvalidQuery);
+        }
+        if let Some(language) = &self.language
+            && !matches!(
+                language.as_str(),
+                "rust" | "python" | "typescript" | "javascript"
+            )
+        {
+            return Err(Error::InvalidQuery);
+        }
+        if let Some(kind) = &self.kind
+            && (kind.is_empty() || kind.len() > 64 || kind.chars().any(char::is_control))
+        {
+            return Err(Error::InvalidQuery);
+        }
+        Ok(())
+    }
+}
 
 /// Search hit. Snippets are clipped evidence from the stored source fingerprint.
 #[derive(Debug, Serialize)]
@@ -42,6 +78,18 @@ pub fn search(
     limit: usize,
     offset: usize,
 ) -> Result<SearchResults, Error> {
+    search_filtered(repository, query, limit, offset, &Filters::default())
+}
+
+/// Search with optional path/language/symbol-kind filters. Defaults preserve the
+/// unfiltered ranking; a `kind` filter restricts results to symbol hits.
+pub fn search_filtered(
+    repository: &Repository,
+    query: &str,
+    limit: usize,
+    offset: usize,
+    filters: &Filters,
+) -> Result<SearchResults, Error> {
     if query.chars().any(char::is_control) {
         return Err(Error::InvalidQuery);
     }
@@ -49,6 +97,7 @@ pub fn search(
     if query.is_empty() || query.len() > 256 || !(1..=100).contains(&limit) || offset > 10_000 {
         return Err(Error::InvalidQuery);
     }
+    filters.validate()?;
     let mut connection = connection(repository, false)?.ok_or(Error::MissingIndex)?;
     // One read transaction keeps candidates and evidence on the same captured snapshot.
     let transaction = connection.transaction()?;
@@ -57,7 +106,7 @@ pub fn search(
     if version != 2 {
         return Err(Error::MissingIndex);
     }
-    search_snapshot(&transaction, query, limit, offset)
+    search_snapshot(&transaction, query, limit, offset, filters)
 }
 
 /// Shared retrieval inside a caller-owned read transaction.
@@ -66,11 +115,15 @@ pub(crate) fn search_snapshot(
     query: &str,
     limit: usize,
     offset: usize,
+    filters: &Filters,
 ) -> Result<SearchResults, Error> {
     let cap = offset + limit + 1;
-    let mut hits = symbol_hits(transaction, query, cap)?;
-    hits.extend(filename_hits(transaction, query, cap)?);
-    hits.extend(fts_hits(transaction, query, cap)?);
+    let mut hits = symbol_hits(transaction, query, cap, filters)?;
+    // A symbol-kind filter excludes file-level hits, which carry no kind.
+    if filters.kind.is_none() {
+        hits.extend(filename_hits(transaction, query, cap, filters)?);
+        hits.extend(fts_hits(transaction, query, cap, filters)?);
+    }
     // Stable sort retains BM25 order inside tier 3; other tiers already have path/byte order.
     hits.sort_by_key(|hit| hit.rank_tier);
     let mut seen = BTreeSet::new();
@@ -87,6 +140,41 @@ pub(crate) fn search_snapshot(
         freshness: "snapshot_not_checked",
         symbol_coverage: "bounded_syntax_per_file",
     })
+}
+
+/// Build filter clauses using auto-numbered `?` placeholders. Returns the SQL
+/// suffix (including a leading ` AND ...` when non-empty) and the filter
+/// parameters in the order the `?` placeholders appear.
+fn filter_clause(
+    filters: &Filters,
+    path_column: &str,
+    language_column: Option<&str>,
+    kind_column: Option<&str>,
+) -> (String, Vec<Box<dyn ToSql>>) {
+    let mut clauses = Vec::new();
+    let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+    if let Some(path) = &filters.path {
+        clauses.push(format!("{path_column} LIKE '%' || ? || '%'"));
+        params.push(Box::new(path.clone()));
+    }
+    if let Some(language) = &filters.language
+        && let Some(column) = language_column
+    {
+        clauses.push(format!("{column} = ?"));
+        params.push(Box::new(language.clone()));
+    }
+    if let Some(kind) = &filters.kind
+        && let Some(column) = kind_column
+    {
+        clauses.push(format!("{column} = ?"));
+        params.push(Box::new(kind.clone()));
+    }
+    let suffix = if clauses.is_empty() {
+        String::new()
+    } else {
+        format!(" AND {}", clauses.join(" AND "))
+    };
+    (suffix, params)
 }
 
 fn file_hit(path: String, fingerprint: String, method: &'static str, rank_tier: u8) -> SearchHit {
@@ -114,10 +202,25 @@ fn symbol_hits(
     transaction: &rusqlite::Connection,
     query: &str,
     cap: usize,
+    filters: &Filters,
 ) -> Result<Vec<SearchHit>, Error> {
+    let (suffix, filter_params) =
+        filter_clause(filters, "f.path", Some("f.language"), Some("s.kind"));
+    // Query appears twice in the CASE and four times in the WHERE clause. The
+    // OR group is parenthesized so an appended filter applies to every hit.
+    let sql = format!(
+        "SELECT s.path,s.name,s.kind,s.start_line,s.end_line,s.start_byte,s.end_byte,s.contains_errors,f.fingerprint,CASE WHEN s.name = ? OR s.qualified_name = ? THEN 0 ELSE 2 END AS tier FROM symbols s JOIN files f ON f.path=s.path WHERE (s.name = ? OR s.qualified_name = ? OR substr(s.name,1,length(?)) = ?){suffix} ORDER BY tier,s.path,s.start_byte,s.id LIMIT ?"
+    );
+    let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+    for _ in 0..6 {
+        params.push(Box::new(query.to_string()));
+    }
+    params.extend(filter_params);
+    params.push(Box::new(cap as i64));
+    let mut statement = transaction.prepare(&sql)?;
     let mut hits = Vec::new();
-    let mut statement = transaction.prepare("SELECT s.path,s.name,s.kind,s.start_line,s.end_line,s.start_byte,s.end_byte,s.contains_errors,f.fingerprint,CASE WHEN s.name = ?1 OR s.qualified_name = ?1 THEN 0 ELSE 2 END AS tier FROM symbols s JOIN files f ON f.path=s.path WHERE s.name = ?1 OR s.qualified_name = ?1 OR substr(s.name,1,length(?1)) = ?1 ORDER BY tier,s.path,s.start_byte,s.id LIMIT ?2")?;
-    let rows = statement.query_map(params![query, cap as i64], |row| {
+    let rows = statement.query_map(params_from_iter(params), |row| {
+        let tier: u8 = row.get(9)?;
         Ok(SearchHit {
             path: row.get(0)?,
             symbol: Some(row.get(1)?),
@@ -133,8 +236,8 @@ fn symbol_hits(
             snippet: String::new(),
             snippet_truncated: false,
             matched_excerpt: None,
-            rank_tier: row.get(9)?,
-            method: if row.get::<_, u8>(9)? == 0 {
+            rank_tier: tier,
+            method: if tier == 0 {
                 "exact_symbol"
             } else {
                 "prefix_symbol"
@@ -149,10 +252,22 @@ fn filename_hits(
     transaction: &rusqlite::Connection,
     query: &str,
     cap: usize,
+    filters: &Filters,
 ) -> Result<Vec<SearchHit>, Error> {
+    let (suffix, filter_params) = filter_clause(filters, "path", Some("language"), None);
+    // Query appears three times; the OR group is parenthesized for the filter.
+    let sql = format!(
+        "SELECT path,fingerprint FROM files WHERE (path = ? OR substr(path,-length(?)-1) = '/' || ?){suffix} ORDER BY path LIMIT ?"
+    );
+    let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+    for _ in 0..3 {
+        params.push(Box::new(query.to_string()));
+    }
+    params.extend(filter_params);
+    params.push(Box::new(cap as i64));
+    let mut statement = transaction.prepare(&sql)?;
     let mut hits = Vec::new();
-    let mut statement = transaction.prepare("SELECT path,fingerprint FROM files WHERE path = ?1 OR substr(path,-length(?1)-1) = '/' || ?1 ORDER BY path LIMIT ?2")?;
-    let rows = statement.query_map(params![query, cap as i64], |row| {
+    let rows = statement.query_map(params_from_iter(params), |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
     })?;
     for row in rows {
@@ -166,12 +281,20 @@ fn fts_hits(
     transaction: &rusqlite::Connection,
     query: &str,
     cap: usize,
+    filters: &Filters,
 ) -> Result<Vec<SearchHit>, Error> {
-    let mut hits = Vec::new();
     // Quoted literal phrase: operators, quotes and punctuation cannot become FTS syntax.
     let literal = format!("\"{}\"", query.replace('"', "\"\""));
-    let mut statement = transaction.prepare("SELECT source_fts.path,f.fingerprint,snippet(source_fts,1,'','','',32) FROM source_fts JOIN files f ON f.path=source_fts.path WHERE source_fts MATCH ?1 ORDER BY bm25(source_fts),source_fts.path LIMIT ?2")?;
-    let rows = statement.query_map(params![literal, cap as i64], |row| {
+    let (suffix, filter_params) = filter_clause(filters, "f.path", Some("f.language"), None);
+    let sql = format!(
+        "SELECT source_fts.path,f.fingerprint,snippet(source_fts,1,'','','',32) FROM source_fts JOIN files f ON f.path=source_fts.path WHERE source_fts MATCH ?{suffix} ORDER BY bm25(source_fts),source_fts.path LIMIT ?"
+    );
+    let mut params: Vec<Box<dyn ToSql>> = vec![Box::new(literal)];
+    params.extend(filter_params);
+    params.push(Box::new(cap as i64));
+    let mut statement = transaction.prepare(&sql)?;
+    let mut hits = Vec::new();
+    let rows = statement.query_map(params_from_iter(params), |row| {
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, String>(1)?,
@@ -184,7 +307,6 @@ fn fts_hits(
         hit.matched_excerpt = Some(excerpt);
         hits.push(hit);
     }
-
     Ok(hits)
 }
 

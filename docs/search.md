@@ -9,6 +9,13 @@ Limits are 1–100 results (default 20), offset 0–10000 (default 0). Empty res
 are successful. Missing/schema-1 indexes require an explicit `index` command.
 Unknown MCP arguments are rejected; no root override is accepted.
 
+Optional filters narrow results inside the shared Rust search without changing
+the default ranking: `path` (case-insensitive path substring), `language`
+(rust/python/typescript/javascript) and `kind` (exact symbol kind). A `kind`
+filter restricts results to symbol hits. CLI: add `--path`, `--language` or
+`--kind` to `search`. MCP: add `path`, `language` or `kind` to `search_context`.
+Invalid filter values are rejected.
+
 Ranking is tiered, not an uncalibrated addition of unrelated scores:
 
 1. Case-sensitive exact symbol or qualified-name match.

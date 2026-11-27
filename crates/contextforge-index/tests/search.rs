@@ -81,6 +81,89 @@ fn literal_ranked_cited_search_pagination_and_persistent_reuse() {
 }
 
 #[test]
+fn path_language_and_kind_filters_narrow_results() {
+    let (temp, repo) = setup();
+    fs::write(
+        temp.path().join("garden.rs"),
+        "pub mod garden {\n pub fn water() {}\n}\n",
+    )
+    .unwrap();
+    fs::write(temp.path().join("notes.py"), "# water\ndef other(): pass\n").unwrap();
+    index(&repo).unwrap();
+    use contextforge_index::search::{Filters, search_filtered};
+
+    // No filters preserves the unfiltered result set.
+    let unfiltered = search(&repo, "water", 20, 0).unwrap();
+    let default_filtered = search_filtered(&repo, "water", 20, 0, &Filters::default()).unwrap();
+    assert_eq!(unfiltered.results.len(), default_filtered.results.len());
+
+    // Language filter keeps only the Python file.
+    let python = search_filtered(
+        &repo,
+        "water",
+        20,
+        0,
+        &Filters {
+            language: Some("python".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(!python.results.is_empty());
+    assert!(python.results.iter().all(|hit| hit.path == "notes.py"));
+
+    // Path filter keeps only the Rust file.
+    let rust = search_filtered(
+        &repo,
+        "water",
+        20,
+        0,
+        &Filters {
+            path: Some("garden".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(!rust.results.is_empty());
+    assert!(rust.results.iter().all(|hit| hit.path == "garden.rs"));
+
+    // Kind filter restricts to symbol hits of that exact kind.
+    let functions = search_filtered(
+        &repo,
+        "water",
+        20,
+        0,
+        &Filters {
+            kind: Some("function".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(!functions.results.is_empty());
+    assert!(
+        functions
+            .results
+            .iter()
+            .all(|hit| hit.kind.as_deref() == Some("function"))
+    );
+
+    // Invalid filters are rejected without changing the index.
+    assert!(
+        search_filtered(
+            &repo,
+            "water",
+            20,
+            0,
+            &Filters {
+                language: Some("cobol".into()),
+                ..Default::default()
+            }
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn invalid_queries_literal_operators_unicode_and_no_hidden_indexing() {
     let (temp, repo) = setup();
     assert!(search(&repo, "water", 20, 0).is_err());
