@@ -172,12 +172,15 @@ macOS/Linux validation and the other M8ven findings (out of scope).
 
 Checks performed on Windows x86_64 GNU (Rust 1.99.1, Node 24): `cargo fmt
 --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D
-warnings`, `cargo test --workspace --locked` (all pass), `cargo audit` (exit 0,
-seven documented warnings), `npm run format:check`, `npm run typecheck`, `npm run
-lint`, `npm run test` (13 tests) and `npm run build`. Unavailable on this host:
-Unix/macOS benchmark execution, macOS/Linux GUI, clean-machine installer test,
+warnings`, `cargo test --workspace --locked` (all pass), `cargo build
+--workspace --release --locked`, `cargo audit` (exit 0, seven documented
+warnings), `npm run format:check`, `npm run typecheck`, `npm run lint`, `npm run
+test` (13 tests) and `npm run build`. Unavailable on this host: Unix/macOS
+benchmark execution, macOS/Linux GUI, clean-machine installer test,
 signing/notarization, `cargo deny`, and real Claude/Codex sessions. No milestone
-checkbox is marked done; Milestones B–E remain open.
+checkbox is marked done; Milestones B–E remain open. Remaining roadmap work not
+started here: Phase 3 full freshness report/debounced recheck, Phase 7
+Windows ACL/hard-link and MCP peer-quota hardening, Phase 8 native acceptance.
 
 ### Desktop search freshness — verified with Windows automated checks, 24 November 2026
 
