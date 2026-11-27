@@ -42,9 +42,13 @@ pub enum Error {
     Database(#[from] rusqlite::Error),
     #[error("index requires initialization; run contextforge init first")]
     NotInitialized,
-    #[error("inventory is truncated; index was not changed")]
+    #[error(
+        "inventory is truncated (1000 files / 10000 entries / depth 64); scope indexing with .contextforgeignore or config ignore_patterns, or raise limits deliberately; index was not changed"
+    )]
     Truncated,
-    #[error("source snapshot exceeds the 64 MiB total input limit; index was not changed")]
+    #[error(
+        "source snapshot exceeds the 64 MiB total input limit; scope indexing with ignore patterns or reduce per-file size; index was not changed"
+    )]
     SnapshotTooLarge,
     #[error("unsupported or invalid index schema; index was not changed")]
     Schema,

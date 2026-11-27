@@ -148,6 +148,7 @@ fn map_respects_ignores_binary_size_and_limits() {
     let map = repo.project_map(1).unwrap();
     assert_eq!(map.files.len(), 1);
     assert!(map.truncated);
+    assert_eq!(map.truncation_reason, Some("file_limit"));
     assert!(repo.project_map(0).is_err());
     assert!(repo.project_map(1001).is_err());
 }

@@ -63,6 +63,7 @@ export interface SearchResults {
 export interface ProjectMap {
   files: { path: string; language: string; bytes: number }[];
   truncated: boolean;
+  truncation_reason?: string | null;
 }
 export interface Outline {
   symbols: { id: string; name: string; kind: string; span: Span }[];

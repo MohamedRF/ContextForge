@@ -153,6 +153,13 @@ macOS/Linux validation and the other M8ven findings (out of scope).
   Search and Context Builder citations carry fingerprints (verified); Dependencies
   and Git Impact citations carry path/line and open at that line. New
   `Explorer.test.tsx` covers matching, edited and deleted files.
+- **Indexing diagnostics (Phase 5):** `ProjectMap` reports `truncation_reason`
+  (`entry_limit` / `depth_limit` / `file_limit`) so users can tell which bound was
+  hit. Index `Truncated`/`SnapshotTooLarge` errors and the CLI `projectmap`/
+  `doctor` output now explain the bound and how to scope indexing (ignore
+  patterns / per-file size). Desktop Explorer surfaces the reason. Core test
+  asserts the `file_limit` reason. Scoped/monorepo indexing and limit-raising
+  remain future work pending profiling.
 
 Checks performed on Windows x86_64 GNU (Rust 1.99.1, Node 24): `cargo fmt
 --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D

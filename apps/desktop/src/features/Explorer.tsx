@@ -81,7 +81,11 @@ export function Explorer({
         {files.isPending && <Pending />}
         {files.error && <Failure error={files.error} />}
         {files.data?.truncated && (
-          <Notice>File map limited to 1,000 files.</Notice>
+          <Notice>
+            File map limited at{" "}
+            {files.data.truncation_reason ?? "a discovery limit"}. Scope
+            indexing with ignore patterns.
+          </Notice>
         )}
         <div className="file-list">
           {files.data?.files

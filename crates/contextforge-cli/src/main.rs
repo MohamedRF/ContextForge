@@ -454,8 +454,16 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                     _ => "Freshness check unavailable.".to_string(),
                 };
                 println!(
-                    "Root and configuration OK. Source files sampled: {}. Index: {} ({} files; snapshot freshness not checked by retrieval).\n{}",
+                    "Root and configuration OK. Source files sampled: {}{}. Index: {} ({} files; snapshot freshness not checked by retrieval).\n{}",
                     map.files.len(),
+                    if map.truncated {
+                        format!(
+                            " (truncated at {}; scope with ignore patterns)",
+                            map.truncation_reason.unwrap_or("a discovery limit")
+                        )
+                    } else {
+                        String::new()
+                    },
                     index.state,
                     index.files,
                     freshness
@@ -471,7 +479,11 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                     println!("{}\t{}\t{} bytes", file.path, file.language, file.bytes);
                 }
                 if map.truncated {
-                    eprintln!("project map truncated at configured discovery limits");
+                    eprintln!(
+                        "project map truncated at {} ({} entries inspected); scope indexing with .contextforgeignore or config ignore_patterns",
+                        map.truncation_reason.unwrap_or("a discovery limit"),
+                        map.inspected_entries
+                    );
                 }
             }
         }

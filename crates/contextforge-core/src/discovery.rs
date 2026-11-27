@@ -52,6 +52,9 @@ pub struct SourceFile {
 pub struct ProjectMap {
     pub files: Vec<SourceFile>,
     pub truncated: bool,
+    /// Which bound stopped the walk, when `truncated` is true. Guides the user to
+    /// scope indexing (ignore patterns / config) rather than silently capping.
+    pub truncation_reason: Option<&'static str>,
     pub inspected_entries: usize,
     pub method: &'static str,
 }
@@ -209,12 +212,14 @@ impl Repository {
         let mut result = ProjectMap {
             files: Vec::new(),
             truncated: false,
+            truncation_reason: None,
             inspected_entries: 0,
             method: "filesystem_source_inventory",
         };
         for entry in builder.build() {
             if result.inspected_entries == 10_000 {
                 result.truncated = true;
+                result.truncation_reason = Some("entry_limit");
                 break;
             }
             result.inspected_entries += 1;
@@ -224,6 +229,7 @@ impl Repository {
             }
             if entry.depth() == 64 && entry.file_type().is_some_and(|t| t.is_dir()) {
                 result.truncated = true;
+                result.truncation_reason = Some("depth_limit");
             }
             if !entry.file_type().is_some_and(|t| t.is_file()) {
                 continue;
@@ -261,6 +267,9 @@ impl Repository {
             };
             if result.files.len() == limit {
                 result.truncated = true;
+                if result.truncation_reason.is_none() {
+                    result.truncation_reason = Some("file_limit");
+                }
                 break;
             }
             #[cfg(windows)]
