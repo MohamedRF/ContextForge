@@ -70,6 +70,8 @@ struct Candidate {
     tier: u8,
     order: usize,
     snippet: Snippet,
+    /// Snippet is a window of a larger boundary (see `make_snippet`).
+    truncated: bool,
 }
 
 /// Validate before accessing the filesystem or database.
@@ -153,7 +155,10 @@ pub fn pack_with(
                 .get(hit.path.as_str())
                 .ok_or(contextforge_graph::Error::InvalidSyntax)?;
             match from_hit(&hit, file, &graph, git_paths, order)? {
-                Some(candidate) => candidates.push(candidate),
+                Some(candidate) => {
+                    truncated |= candidate.truncated;
+                    candidates.push(candidate);
+                }
                 None => truncated = true,
             }
         }
@@ -203,7 +208,9 @@ pub fn pack_with(
             let file = files
                 .get(visit.node.path.as_str())
                 .ok_or(contextforge_graph::Error::InvalidSyntax)?;
-            if let Some(mut snippet) = from_node(&visit.node, file, git_paths)? {
+            let (neighbor, neighbor_truncated) = from_node(&visit.node, file, git_paths)?;
+            truncated |= neighbor_truncated;
+            if let Some(mut snippet) = neighbor {
                 snippet.reason = "syntax_graph_neighbor";
                 snippet.confidence = if relation.status == Status::Resolved {
                     "syntax_only"
@@ -217,12 +224,14 @@ pub fn pack_with(
                 {
                     existing.snippet.relation = snippet.relation;
                     existing.snippet.confidence = snippet.confidence;
+                    existing.truncated |= neighbor_truncated;
                 } else {
                     candidates.push(Candidate {
                         node_id: Some(visit.node.id),
                         tier: 4,
                         order: 0,
                         snippet,
+                        truncated: neighbor_truncated,
                     });
                 }
             } else {
@@ -310,7 +319,7 @@ fn from_hit(
                 })
         })
         .min_by_key(|node| node.span.as_ref().map(|s| s.end_byte - s.start_byte));
-    let snippet = if let Some(node) = node {
+    let (snippet, sliced) = if let Some(node) = node {
         from_node(node, file, git_paths)?
     } else {
         // Text-only evidence uses complete lines around the matched passage.
@@ -333,6 +342,7 @@ fn from_hit(
             end,
             hit.contains_errors.unwrap_or(false),
             git_paths,
+            Some(hit.span.start_byte),
         )?
     };
     Ok(snippet.map(|mut snippet| {
@@ -342,6 +352,7 @@ fn from_hit(
             tier: hit.rank_tier,
             order,
             snippet,
+            truncated: sliced,
         }
     }))
 }
@@ -350,9 +361,9 @@ fn from_node(
     node: &Node,
     file: &SourceFile,
     git_paths: &BTreeSet<String>,
-) -> Result<Option<Snippet>, Error> {
+) -> Result<(Option<Snippet>, bool), Error> {
     let Some(span) = &node.span else {
-        return Ok(None);
+        return Ok((None, false));
     };
     make_snippet(
         file,
@@ -361,9 +372,19 @@ fn from_node(
         span.end_byte,
         node.contains_errors,
         git_paths,
+        None,
     )
 }
 
+const MAX_SNIPPET_BYTES: usize = 16_384;
+const TRUNCATED_MARKER: &str = "… [truncated]";
+
+/// Build a snippet for `start..end`. Boundaries larger than
+/// `MAX_SNIPPET_BYTES` are windowed instead of dropped: around `focus` when
+/// given (text hits), otherwise from the start (whole symbols). The returned
+/// span always covers exactly the source bytes included; cut edges are
+/// marked in the text and reported via the second return value.
+#[allow(clippy::too_many_arguments)]
 fn make_snippet(
     file: &SourceFile,
     symbol: Option<String>,
@@ -371,36 +392,82 @@ fn make_snippet(
     end: usize,
     contains_errors: bool,
     git_paths: &BTreeSet<String>,
-) -> Result<Option<Snippet>, Error> {
-    let text = file
-        .content
+    focus: Option<usize>,
+) -> Result<(Option<Snippet>, bool), Error> {
+    let content = &file.content;
+    let full = content
         .get(start..end)
         .ok_or(contextforge_graph::Error::InvalidSyntax)?;
-    if text.is_empty() || text.len() > 16_384 {
-        return Ok(None);
+    if full.is_empty() {
+        return Ok((None, false));
+    }
+    let (win_start, win_end) = if full.len() <= MAX_SNIPPET_BYTES {
+        (start, end)
+    } else if let Some(focus) = focus {
+        let focus = focus.clamp(start, end - 1);
+        let mut ws = focus.saturating_sub(MAX_SNIPPET_BYTES / 2).max(start);
+        while ws < end && !content.is_char_boundary(ws) {
+            ws += 1;
+        }
+        let mut we = (ws + MAX_SNIPPET_BYTES).min(end);
+        while we > ws && !content.is_char_boundary(we) {
+            we -= 1;
+        }
+        if we - ws < MAX_SNIPPET_BYTES && ws > start {
+            let mut s = we.saturating_sub(MAX_SNIPPET_BYTES).max(start);
+            while s < we && !content.is_char_boundary(s) {
+                s += 1;
+            }
+            ws = s;
+        }
+        if ws >= we {
+            (start, (start + MAX_SNIPPET_BYTES).min(end))
+        } else {
+            (ws, we)
+        }
+    } else {
+        let mut we = (start + MAX_SNIPPET_BYTES).min(end);
+        while we > start && !content.is_char_boundary(we) {
+            we -= 1;
+        }
+        (start, we)
+    };
+    let sliced = win_start > start || win_end < end;
+    let mut text = String::with_capacity(win_end - win_start + 32);
+    if win_start > start {
+        text.push_str(TRUNCATED_MARKER);
+        text.push('\n');
+    }
+    text.push_str(&content[win_start..win_end]);
+    if win_end < end {
+        text.push('\n');
+        text.push_str(TRUNCATED_MARKER);
     }
     let line = |offset| {
-        file.content.as_bytes()[..offset]
+        content.as_bytes()[..offset]
             .iter()
             .filter(|b| **b == b'\n')
             .count()
             + 1
     };
-    Ok(Some(Snippet {
-        path: file.syntax.path.clone(),
-        symbol,
-        span: Span {
-            start_line: line(start),
-            end_line: line(end - 1),
-            start_byte: start,
-            end_byte: end,
-        },
-        fingerprint: file.syntax.fingerprint.clone(),
-        snippet: text.into(),
-        reason: "source_match",
-        confidence: "syntax_only",
-        contains_errors,
-        git_proximity: git_paths.contains(&file.syntax.path),
-        relation: None,
-    }))
+    Ok((
+        Some(Snippet {
+            path: file.syntax.path.clone(),
+            symbol,
+            span: Span {
+                start_line: line(win_start),
+                end_line: line(win_end - 1),
+                start_byte: win_start,
+                end_byte: win_end,
+            },
+            fingerprint: file.syntax.fingerprint.clone(),
+            snippet: text,
+            reason: "source_match",
+            confidence: "syntax_only",
+            contains_errors,
+            git_proximity: git_paths.contains(&file.syntax.path),
+            relation: None,
+        }),
+        sliced,
+    ))
 }

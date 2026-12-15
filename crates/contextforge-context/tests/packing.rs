@@ -124,7 +124,7 @@ fn estimator_interface_and_invalid_or_empty_queries() {
 }
 
 #[test]
-fn large_boundaries_are_omitted_and_read_only_snapshot_is_explicit() {
+fn large_boundaries_are_sliced_and_read_only_snapshot_is_explicit() {
     let (temp, repo) = fixture();
     fs::write(
         temp.path().join("huge.rs"),
@@ -134,7 +134,16 @@ fn large_boundaries_are_omitted_and_read_only_snapshot_is_explicit() {
     contextforge_index::index(&repo).unwrap();
     let result = pack(&repo, "huge", 32000, &BTreeSet::new()).unwrap();
     assert!(result.truncated);
-    assert!(result.results.is_empty());
+    assert_eq!(result.results.len(), 1);
+    let snippet = &result.results[0];
+    assert!(snippet.snippet.starts_with("fn huge()"));
+    assert!(snippet.snippet.ends_with("… [truncated]"));
+    assert!(snippet.span.end_byte - snippet.span.start_byte <= 16_384);
+    let source = fs::read_to_string(temp.path().join("huge.rs")).unwrap();
+    assert_eq!(
+        &snippet.snippet[..snippet.snippet.len() - "\n… [truncated]".len()],
+        &source[snippet.span.start_byte..snippet.span.end_byte]
+    );
     fs::write(temp.path().join("payment.rs"), "fn replaced() {}\n").unwrap();
     let result = pack(&repo, "validate_payment", 4000, &BTreeSet::new()).unwrap();
     assert_eq!(result.freshness, "snapshot_not_checked");
