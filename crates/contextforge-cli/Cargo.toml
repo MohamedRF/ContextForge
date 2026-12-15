@@ -26,6 +26,7 @@ contextforge-graph = { path = "../contextforge-graph" }
 contextforge-git = { path = "../contextforge-git" }
 contextforge-context = { path = "../contextforge-context" }
 clap = { version = "4.6", features = ["derive"] }
+clap_complete = "4"
 rmcp = { version = "3.8", default-features = false, features = ["server", "macros", "schemars", "transport-io"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-std", "signal", "time"] }
 serde.workspace = true

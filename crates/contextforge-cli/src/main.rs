@@ -131,6 +131,11 @@ enum Command {
     },
     /// Serve implemented tools over MCP stdio (stdout is protocol-only).
     Mcp,
+    /// Emit a shell completion script to stdout; needs no repository.
+    Completions {
+        #[arg(value_enum)]
+        shell: clap_complete::Shell,
+    },
 }
 
 #[derive(Subcommand)]
@@ -176,6 +181,16 @@ async fn main() -> ExitCode {
 }
 
 async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
+    if let Command::Completions { shell } = &cli.command {
+        use clap::CommandFactory;
+        clap_complete::generate(
+            *shell,
+            &mut Cli::command(),
+            "contextforge",
+            &mut std::io::stdout(),
+        );
+        return Ok(());
+    }
     if let Command::Projects { action } = cli.command {
         let registry = contextforge_service::registry::Registry::user()
             .map_err(|error| error as Box<dyn std::error::Error>)?;
@@ -202,8 +217,8 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     let repository = Repository::open(cli.root.as_deref(), &current)?;
     tracing::debug!("repository configuration validated");
     match cli.command {
-        Command::Projects { .. } => {
-            unreachable!("project commands are handled before repository discovery")
+        Command::Projects { .. } | Command::Completions { .. } => {
+            unreachable!("project and completion commands are handled before repository discovery")
         }
         Command::Setup {
             harness,
@@ -443,7 +458,7 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         Command::Doctor => {
-            let map = repository.project_map(100)?;
+            let map = repository.project_map(1000)?;
             let index = contextforge_index::status(&repository)?;
             // Read-only freshness probe: compares observed source hashes with the
             // stored snapshot. Never writes metadata and never refreshes the index.
