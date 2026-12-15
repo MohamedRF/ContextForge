@@ -73,6 +73,38 @@ fn incremental_add_edit_delete_rename_and_persistent_status() {
 }
 
 #[test]
+fn indexed_at_is_recorded_on_commit_and_cleared_with_the_index() {
+    let (temp, repo) = setup();
+    assert_eq!(status(&repo).unwrap().indexed_at, None);
+    fs::write(temp.path().join("a.rs"), "fn one() {}\n").unwrap();
+    let report = index(&repo).unwrap();
+    assert_eq!(report.indexed_at.len(), 20);
+    assert!(report.indexed_at.ends_with('Z'));
+    assert_eq!(
+        status(&repo).unwrap().indexed_at.as_deref(),
+        Some(report.indexed_at.as_str())
+    );
+    assert_eq!(
+        contextforge_index::memory::status(&repo)
+            .unwrap()
+            .indexed_at
+            .as_deref(),
+        Some(report.indexed_at.as_str())
+    );
+    assert_eq!(contextforge_index::memory::clear(&repo).unwrap(), 1);
+    assert_eq!(status(&repo).unwrap().indexed_at, None);
+    assert_eq!(
+        contextforge_index::memory::status(&repo)
+            .unwrap()
+            .indexed_at,
+        None
+    );
+    let rebuilt = contextforge_index::memory::rebuild(&repo).unwrap();
+    assert_eq!(rebuilt.indexed_at.len(), 20);
+    assert!(status(&repo).unwrap().indexed_at.is_some());
+}
+
+#[test]
 fn failed_write_rolls_back_the_entire_update() {
     let (temp, repo) = setup();
     fs::write(temp.path().join("a.rs"), "fn old() {}\n").unwrap();

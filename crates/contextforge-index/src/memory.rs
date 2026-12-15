@@ -1,5 +1,8 @@
 //! Structural knowledge lifecycle. Reuses versioned source/outline storage, never agent chats.
-use crate::{Error, IndexReport, connection, digest, fingerprints, identity, verify_schema};
+use crate::{
+    Error, IndexReport, connection, digest, fingerprints, identity, meta_table_exists,
+    read_indexed_at, verify_schema,
+};
 use contextforge_core::Repository;
 use rusqlite::TransactionBehavior;
 use serde::Serialize;
@@ -14,6 +17,8 @@ pub struct KnowledgeStatus {
     pub added: usize,
     pub changed_or_removed: usize,
     pub provenance: &'static str,
+    /// UTC ISO-8601 commit time of the stored snapshot, when recorded.
+    pub indexed_at: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -37,6 +42,7 @@ pub fn status(repository: &Repository) -> Result<KnowledgeStatus, Error> {
         added: 0,
         changed_or_removed: 0,
         provenance: "tree_sitter_syntax_and_sha256_source; no_agent_chats_or_notes",
+        indexed_at: None,
     };
     let Some(mut connection) = connection(repository, false)? else {
         return Ok(result);
@@ -45,6 +51,7 @@ pub fn status(repository: &Repository) -> Result<KnowledgeStatus, Error> {
     verify_schema(&transaction, &identity(repository))?;
     let version: u32 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
     result.schema_version = Some(version);
+    result.indexed_at = read_indexed_at(&transaction)?;
     // Read-once scan; the byte cap aborts it before oversized input is held.
     let mut snapshot_too_large = false;
     let scan = match repository.scan_sources(1000, &mut |_, bytes| {
@@ -134,6 +141,9 @@ pub fn clear(repository: &Repository) -> Result<usize, Error> {
         transaction.execute("DELETE FROM source_fts", [])?;
     }
     let cleared = transaction.execute("DELETE FROM files", [])?;
+    if meta_table_exists(&transaction)? {
+        transaction.execute("DELETE FROM index_meta", [])?;
+    }
     transaction.commit()?;
     Ok(cleared)
 }

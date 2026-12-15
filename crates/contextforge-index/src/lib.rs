@@ -70,6 +70,8 @@ pub struct IndexReport {
     pub parsed_files: usize,
     /// Files whose stored syntax contains errors or reaches an extraction limit.
     pub partial_files: u32,
+    /// UTC ISO-8601 time this snapshot was committed (additive field).
+    pub indexed_at: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -78,6 +80,9 @@ pub struct IndexStatus {
     pub schema_version: Option<u32>,
     pub files: u32,
     pub freshness: &'static str,
+    /// UTC ISO-8601 commit time of the stored snapshot; `None` for indexes
+    /// captured before metadata existed or after an explicit clear.
+    pub indexed_at: Option<String>,
 }
 
 fn digest(bytes: &[u8]) -> String {
@@ -215,6 +220,62 @@ fn connection(repository: &Repository, write: bool) -> Result<Option<Connection>
     Ok(Some(connection))
 }
 
+/// Format Unix seconds as UTC ISO-8601 (`YYYY-MM-DDTHH:MM:SSZ`).
+fn format_iso8601_utc(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let day_secs = secs % 86_400;
+    // Civil-from-days algorithm (Howard Hinnant), valid for proleptic Gregorian dates.
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let mut year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    if month <= 2 {
+        year += 1;
+    }
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        day_secs / 3_600,
+        day_secs % 3_600 / 60,
+        day_secs % 60
+    )
+}
+
+fn now_iso8601_utc() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    format_iso8601_utc(secs)
+}
+
+pub(crate) fn meta_table_exists(connection: &Connection) -> Result<bool, Error> {
+    let count: i64 = connection.query_row(
+        "SELECT count(name) FROM sqlite_schema WHERE type = 'table' AND name = 'index_meta'",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(count > 0)
+}
+
+/// Stored snapshot commit time, when the optional metadata table exists.
+pub(crate) fn read_indexed_at(connection: &Connection) -> Result<Option<String>, Error> {
+    if !meta_table_exists(connection)? {
+        return Ok(None);
+    }
+    let value: Option<String> = connection
+        .query_row(
+            "SELECT value FROM index_meta WHERE key = 'indexed_at'",
+            [],
+            |row| row.get(0),
+        )
+        .ok();
+    Ok(value)
+}
+
 fn verify_schema(connection: &Connection, expected_identity: &str) -> Result<(), Error> {
     let version: u32 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if !matches!(version, 1 | 2) {
@@ -239,6 +300,7 @@ pub fn status(repository: &Repository) -> Result<IndexStatus, Error> {
             schema_version: None,
             files: 0,
             freshness: "not_checked",
+            indexed_at: None,
         });
     };
     verify_schema(&connection, &identity(repository))?;
@@ -250,6 +312,7 @@ pub fn status(repository: &Repository) -> Result<IndexStatus, Error> {
         ),
         files,
         freshness: "not_checked",
+        indexed_at: read_indexed_at(&connection)?,
     })
 }
 
@@ -381,7 +444,7 @@ pub fn index_controlled(
         if tables != 0 {
             return Err(Error::Schema);
         }
-        transaction.execute_batch("CREATE TABLE repository (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), identity TEXT NOT NULL); CREATE TABLE files (path TEXT PRIMARY KEY, language TEXT NOT NULL, fingerprint TEXT NOT NULL, content TEXT NOT NULL, bytes INTEGER NOT NULL CHECK (bytes >= 0)); PRAGMA user_version = 1;")?;
+        transaction.execute_batch("CREATE TABLE repository (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), identity TEXT NOT NULL); CREATE TABLE files (path TEXT PRIMARY KEY, language TEXT NOT NULL, fingerprint TEXT NOT NULL, content TEXT NOT NULL, bytes INTEGER NOT NULL CHECK (bytes >= 0)); CREATE TABLE index_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); PRAGMA user_version = 1;")?;
         transaction.execute(
             "INSERT INTO repository (singleton, identity) VALUES (1, ?1)",
             [&repository_identity],
@@ -394,6 +457,10 @@ pub fn index_controlled(
     if needs_migration {
         derived::migrate(&transaction)?;
     }
+    // Additive metadata for indexes captured before it existed; schema version unchanged.
+    transaction.execute_batch(
+        "CREATE TABLE IF NOT EXISTS index_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+    )?;
     let mut previous = fingerprints(&transaction)?;
     let mut report = IndexReport {
         schema_version: 2,
@@ -404,6 +471,7 @@ pub fn index_controlled(
         total_files: documents.len(),
         parsed_files: prepared.len(),
         partial_files: 0,
+        indexed_at: String::new(),
     };
     {
         // Rebuilds replace every derived row; clearing once here lets each file
@@ -469,6 +537,15 @@ pub fn index_controlled(
     if !progress("committing", total, total) {
         return Err(Error::Cancelled);
     }
+    report.indexed_at = now_iso8601_utc();
+    transaction.execute(
+        "INSERT INTO index_meta (key, value) VALUES ('indexed_at', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [&report.indexed_at],
+    )?;
+    transaction.execute(
+        "INSERT INTO index_meta (key, value) VALUES ('indexed_files', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [report.total_files.to_string()],
+    )?;
     transaction.commit()?;
     Ok(report)
 }
@@ -546,4 +623,17 @@ fn parse_targets(
         }
     }
     Ok(parsed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_iso8601_utc;
+
+    #[test]
+    fn iso8601_utc_formats_known_timestamps() {
+        assert_eq!(format_iso8601_utc(0), "1970-01-01T00:00:00Z");
+        assert_eq!(format_iso8601_utc(1_700_000_000), "2023-11-14T22:13:20Z");
+        // Leap day.
+        assert_eq!(format_iso8601_utc(1_709_164_800), "2024-02-29T00:00:00Z");
+    }
 }

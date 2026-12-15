@@ -15,6 +15,7 @@ export interface Status {
     files: number;
     freshness: string;
     schema_version: number | null;
+    indexed_at?: string | null;
   };
   version: string;
 }
@@ -161,6 +162,7 @@ export interface SearchFilters {
 export interface KnowledgeStatus {
   state: string;
   schema_version: number | null;
+  indexed_at?: string | null;
   freshness: string;
   added: number;
   changed_or_removed: number;
