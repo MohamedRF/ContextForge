@@ -14,6 +14,7 @@ pub(crate) fn language(path: &Path) -> Result<(&'static str, Language), Error> {
         Some("js" | "jsx" | "mjs" | "cjs") => {
             ("javascript", tree_sitter_javascript::LANGUAGE.into())
         }
+        Some("go") => ("go", tree_sitter_go::LANGUAGE.into()),
         _ => return Err(Error::Unsupported),
     })
 }
@@ -47,6 +48,13 @@ pub(crate) fn definition<'a>(node: Node<'a>, source: &'a str) -> Option<(&'a str
             }
         }
         "function_declaration" | "generator_function_declaration" => "function",
+        "method_declaration" => "method",
+        "const_spec" => "constant",
+        "type_spec" | "type_alias" => match node.child_by_field_name("type").map(|t| t.kind()) {
+            Some("struct_type") => "struct",
+            Some("interface_type") => "interface",
+            _ => "type",
+        },
         "method_definition" | "method_signature" | "abstract_method_signature" => "method",
         "struct_item" => "struct",
         "enum_item" | "enum_declaration" => "enum",
@@ -91,13 +99,28 @@ pub(crate) fn occurrence(node: Node<'_>) -> Option<&'static str> {
         | "extern_crate_declaration"
         | "import_statement"
         | "import_from_statement"
-        | "import_alias" => Some("import"),
+        | "import_alias"
+        | "import_spec" => Some("import"),
         "export_statement" => Some("export"),
         _ => None,
     }
 }
 
 pub(crate) fn visibility(node: Node<'_>, language: &str, source: &str) -> &'static str {
+    // Go exports identifiers whose first letter is uppercase.
+    if language == "go" {
+        return match node.child_by_field_name("name") {
+            Some(name)
+                if source[name.byte_range()]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_uppercase()) =>
+            {
+                "public"
+            }
+            _ => "private",
+        };
+    }
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
         match child.kind() {

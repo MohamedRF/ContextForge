@@ -110,6 +110,38 @@ fn four_language_fixtures_have_exact_definitions_parents_and_evidence() {
 }
 
 #[test]
+fn go_fixture_has_definitions_kinds_visibility_and_evidence() {
+    let source = include_str!("../../../tests/fixtures/syntax/example.go");
+    let outline = parse("example.go", source);
+    assert!(!outline.has_errors);
+    assert!(!outline.truncated);
+    assert_eq!(outline.language, "go");
+    for (name, kind, visibility) in [
+        ("Size", "constant", "public"),
+        ("Plant", "struct", "public"),
+        ("Grower", "interface", "public"),
+        ("Name", "type", "public"),
+        ("Grow", "method", "public"),
+        ("Sprout", "function", "public"),
+        ("seed", "function", "private"),
+    ] {
+        let symbol = outline
+            .symbols
+            .iter()
+            .find(|s| s.name == name && s.kind == kind)
+            .unwrap_or_else(|| panic!("missing {name}/{kind}: {:?}", outline.symbols));
+        assert_eq!(symbol.visibility, visibility, "{name}");
+    }
+    assert!(outline.occurrences.iter().any(|o| o.kind == "import"));
+    assert!(outline.occurrences.iter().any(|o| o.kind == "call"));
+    assert_spans(&outline, source);
+    assert_eq!(
+        serde_json::to_value(&outline).unwrap(),
+        serde_json::to_value(parse("example.go", source)).unwrap()
+    );
+}
+
+#[test]
 fn visibility_unicode_crlf_empty_and_tsx() {
     let source = "// 🌱\r\npub(crate) fn café() {}\r\nfn hidden() {}\r\n";
     let outline = parse("源.rs", source);

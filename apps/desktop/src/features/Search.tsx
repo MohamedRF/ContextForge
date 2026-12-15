@@ -161,6 +161,7 @@ export function Search({
             <option value="python">Python</option>
             <option value="typescript">TypeScript</option>
             <option value="javascript">JavaScript</option>
+            <option value="go">Go</option>
           </select>
         </label>
         <label>

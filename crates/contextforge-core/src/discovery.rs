@@ -86,6 +86,7 @@ fn language(path: &Path) -> Option<&'static str> {
         "py" => Some("python"),
         "ts" | "tsx" => Some("typescript"),
         "js" | "jsx" | "mjs" | "cjs" => Some("javascript"),
+        "go" => Some("go"),
         _ => None,
     }
 }

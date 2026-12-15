@@ -30,7 +30,7 @@ impl ContextForgeService {
     pub fn diagnostics() -> serde_json::Value {
         serde_json::json!({
             "version": env!("CARGO_PKG_VERSION"),
-            "supported_languages": ["rust", "python", "typescript", "javascript"],
+            "supported_languages": ["rust", "python", "typescript", "javascript", "go"],
             "offline": true
         })
     }

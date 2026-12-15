@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Filters {
     /// Case-insensitive path substring (1–256 bytes, no control characters).
     pub path: Option<String>,
-    /// Exact source language: rust, python, typescript or javascript.
+    /// Exact source language: rust, python, typescript, javascript or go.
     pub language: Option<String>,
     /// Exact symbol kind (only symbol hits carry a kind).
     pub kind: Option<String>,
@@ -28,7 +28,7 @@ impl Filters {
         if let Some(language) = &self.language
             && !matches!(
                 language.as_str(),
-                "rust" | "python" | "typescript" | "javascript"
+                "rust" | "python" | "typescript" | "javascript" | "go"
             )
         {
             return Err(Error::InvalidQuery);

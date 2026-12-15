@@ -12,6 +12,7 @@ const languageShort: Record<string, string> = {
   python: "py",
   typescript: "ts",
   javascript: "js",
+  go: "go",
 };
 
 const stateLabels: Record<CitationState, string> = {

@@ -60,7 +60,8 @@ describe("desktop api validation mirrors Rust bounds", () => {
       searchFilterArgs({ path: "  src/auth ", language: "rust", kind: " fn " }),
     ).toEqual({ path: "src/auth", language: "rust", kind: "fn" });
     expect(searchFilterArgs({ path: "   " }).path).toBeNull();
-    expect(() => searchFilterArgs({ language: "go" })).toThrow(
+    expect(searchFilterArgs({ language: "go" }).language).toBe("go");
+    expect(() => searchFilterArgs({ language: "cobol" })).toThrow(
       "supported language",
     );
     expect(() => searchFilterArgs({ kind: "x".repeat(65) })).toThrow(

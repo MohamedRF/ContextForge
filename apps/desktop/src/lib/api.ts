@@ -83,7 +83,7 @@ export function searchFilterArgs(filters?: SearchFilters): {
   const language = clean(filters?.language, "Language filter", 64);
   if (
     language !== null &&
-    !["rust", "python", "typescript", "javascript"].includes(language)
+    !["rust", "python", "typescript", "javascript", "go"].includes(language)
   ) {
     throw new Error("Language filter must be a supported language");
   }

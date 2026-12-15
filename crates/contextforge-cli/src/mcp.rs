@@ -54,7 +54,7 @@ struct SearchParameters {
     /// Restrict to file paths containing this substring (case-insensitive).
     #[schemars(length(min = 1, max = 256))]
     path: Option<String>,
-    /// Restrict to a source language: rust, python, typescript or javascript.
+    /// Restrict to a source language: rust, python, typescript, javascript or go.
     #[schemars(length(min = 1, max = 32))]
     language: Option<String>,
     /// Restrict to an exact symbol kind (excludes file-level hits).

@@ -103,7 +103,7 @@ enum Command {
         #[arg(long)]
         path: Option<String>,
         /// Restrict to a source language.
-        #[arg(long, value_parser = ["rust", "python", "typescript", "javascript"])]
+        #[arg(long, value_parser = ["rust", "python", "typescript", "javascript", "go"])]
         language: Option<String>,
         /// Restrict to an exact symbol kind (excludes file-level hits).
         #[arg(long)]
