@@ -297,3 +297,48 @@ Not run: native GUI interaction beyond the automated component tests,
 macOS/Linux builds, clean-machine installer test, signing/notarization, real
 Claude/Codex/Cursor/VS Code sessions. No milestone checkbox is marked done;
 Milestones B–E remain open.
+
+### Improvement batch — verified on Windows, 15 December 2026 (Milestones still open)
+
+The pending read-once/desktop batch above was committed separately first
+(`cb34b6e`); this batch builds on it with additive contracts only:
+
+- **Go support (fifth language):** `.go` discovery, Tree-sitter Go 0.25.0
+  outlines (functions, methods, structs, interfaces, type aliases, constants;
+  exported-by-capitalization visibility; import/call occurrences), `go` in
+  CLI/MCP/desktop search language filters and service diagnostics. New
+  `tests/fixtures/syntax/example.go` fixture test.
+- **Snapshot timestamps:** successful commits record UTC ISO-8601
+  `indexed_at` (plus file count) in an additive `index_meta` table; schema
+  version stays 2 and pre-existing databases read `indexed_at: null` until
+  their next index. Exposed on index report/status and `memory status`;
+  `memory clear` removes it with the rows. Lifecycle test covers
+  record → clear → rebuild, plus known-timestamp formatting unit tests.
+- **Import resolution:** Python relative (`from .`, `from ..pkg`) and plain
+  (`import a.b`) imports now resolve by path with submodule preference;
+  `.mjs`/`.cjs` files and directory indexes resolve, including explicit
+  extensions naming a file in another supported language. Edges stay
+  heuristic; ambiguity still yields no target.
+- **Context slicing:** evidence boundaries over 16 KiB are windowed (around
+  the match for text hits, from the start for symbols) with
+  `… [truncated]` markers, exact spans for included bytes and the package
+  `truncated` flag, instead of being dropped entirely.
+- **CLI:** `contextforge completions <shell>` emits completion scripts with
+  no repository required; `doctor` now samples the full 1000-file map
+  instead of 100.
+
+Checks performed on Windows x86_64 GNU (Rust 1.99.1, Node 24): `cargo fmt
+--all` applied then `--check` clean, `cargo clippy --workspace --all-targets
+--locked -- -D warnings` clean, `cargo test --workspace --locked` (97 passed,
+1 environment-gated crash test filtered in its harness as before),
+`cargo build --workspace --release --locked`, desktop `npm run
+format:check`, `typecheck`, `lint`, `npm run test` (14 tests) and
+`npm run build`. Unavailable on this host: `cargo audit` (`cargo-audit` is
+not installed here; the CI audit job remains the recorded check for the two
+new dependencies), macOS/Linux validation and benchmarks, native GUI,
+clean-machine installer test, signing/notarization, and real
+Claude/Codex/Cursor/VS Code sessions. No milestone checkbox is marked done;
+Milestones B–E remain open. Still deferred: scoped/monorepo indexing beyond
+ignore patterns, filesystem watcher/auto-refresh, alias/re-export and
+tsconfig-path graph resolution, a model-specific tokenizer estimator, and
+crates.io publication.

@@ -6,6 +6,11 @@ was published on 31 October 2026 as
 
 ## Unreleased
 
+- Go is a fifth supported language (`.go` discovery, Tree-sitter outlines, search language filters) end to end.
+- Index commits record `indexed_at` (UTC ISO-8601) in report/status/`memory status` output; older databases read `null` until reindexed.
+- Python relative/plain imports and `.mjs`/`.cjs`/directory-index JS/TS imports resolve by path in the dependency graph (still heuristic).
+- Context evidence over 16 KiB is windowed with truncation markers instead of dropped.
+- `contextforge completions <shell>` emits shell completions; `doctor` samples the full file map.
 - `doctor` reports read-only hash validation (`validated_at_read`, `stale`, or
   `missing`) under `knowledge` in JSON and a human summary in text output,
   without refreshing the index.

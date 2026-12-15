@@ -55,7 +55,7 @@ CLI is independently usable; keeping the GUI open is unnecessary for MCP.
    carry fingerprints and are verified; Dependencies and Git Impact citations
    carry the cited path/line and open at that line.
 
-The parser currently supports Rust, Python, TypeScript/TSX and JavaScript/JSX.
+The parser currently supports Rust, Python, TypeScript/TSX, JavaScript/JSX and Go.
 Discovery/indexing is capped at 1,000 eligible files and 64 MiB input per snapshot.
 Oversized/truncated indexes fail explicitly instead of silently deleting rows.
 Source previews return at most 200 lines / 64 KiB at a time. Huge single lines

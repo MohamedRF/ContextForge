@@ -11,7 +11,7 @@ Unknown MCP arguments are rejected; no root override is accepted.
 
 Optional filters narrow results inside the shared Rust search without changing
 the default ranking: `path` (case-insensitive path substring), `language`
-(rust/python/typescript/javascript) and `kind` (exact symbol kind). A `kind`
+(rust/python/typescript/javascript/go) and `kind` (exact symbol kind). A `kind`
 filter restricts results to symbol hits. CLI: add `--path`, `--language` or
 `--kind` to `search`. MCP: add `path`, `language` or `kind` to `search_context`.
 Invalid filter values are rejected.

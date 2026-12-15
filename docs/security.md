@@ -17,7 +17,8 @@ No repository script, comment, test command or executable is run while indexing/
 
 ## Resource and storage policy
 
-Discovery: depth 64, 10000 entries, 1000 eligible files; per-file 1 MiB by default, configurable to 16 MiB; total indexed source 64 MiB. Truncated/failed capture cannot remove old rows. Parser time/occurrence bounds, graph depth/node/edge limits and Git work deadlines are documented in their feature docs. Context caps combined captured source/outlines at 128 MiB, queries at nine, snippets at 32 and whole evidence boundaries at 16 KiB, with an explicit [serialization estimator](context.md).
+Discovery: depth 64, 10000 entries, 1000 eligible files; per-file 1 MiB by default, configurable to 16 MiB; total indexed source 64 MiB. Truncated/failed capture cannot remove old rows. Parser time/occurrence bounds, graph depth/node/edge limits and Git work deadlines are documented in their feature docs. Context caps combined captured source/outlines at 128 MiB, queries at nine, snippets at 32 and evidence windows at 16 KiB (larger boundaries are sliced
+with a truncation marker and flag), with an explicit [serialization estimator](context.md).
 
 SQLite database and known journal/WAL/shared-memory sidecar files are rejected above 512 MiB before opening. Write connections cap the main database at 512 MiB using actual page size. Rows/strings are limited to 32 MiB, SQL statements to 64 KiB, and attached databases are disabled. Read connections interrupt SQL every 10000 VM instructions after 100 million instructions or five elapsed seconds for that connection, whichever occurs first. This is cooperative SQL work accounting, not an OS memory/CPU sandbox; blocking OS calls and some native operations are outside it. SQLite lock waits have a two-second timeout. Write transactions retain existing bounded-input behavior; they are not aborted by the read query budget.
 

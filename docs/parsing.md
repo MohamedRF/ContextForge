@@ -7,8 +7,8 @@ and file-size policies apply. A file outside the first 1000 discovered files
 cannot be analyzed in this initial implementation; choose a narrower authorized
 root when appropriate. There is no cached-source freshness claim.
 
-Tree-sitter 0.27.1 loads Rust 0.24.2, Python 0.25.0, TypeScript/TSX 0.23.2
-and JavaScript/JSX 0.25.0 grammars. Installed grammar sources, node fields,
+Tree-sitter 0.27.1 loads Rust 0.24.2, Python 0.25.0, TypeScript/TSX 0.23.2,
+JavaScript/JSX 0.25.0 and Go 0.25.0 grammars. Installed grammar sources, node fields,
 tag queries and Rust bindings were inspected and ABI compatibility is tested.
 See the [official parser API](https://docs.rs/tree-sitter/0.27.1/tree_sitter/struct.Parser.html).
 
@@ -31,10 +31,13 @@ Supported definitions include named functions/methods, Rust modules, structs,
 enums, traits, implementations, constants/static items and type aliases; Python
 classes and nested/decorated functions; JS/TS classes, named functions and
 variable-bound arrow/function expressions; TS interfaces, enums, types and
-namespaces. Other anonymous callbacks, destructured bindings and dynamically
-assigned members are omitted. Rust visibility distinguishes public/restricted/
-private; TS accessibility modifiers are reported when declared; other visibility
-is unspecified. Export syntax is separate evidence, not inferred visibility.
+namespaces; Go functions, methods (top-level declarations, so no lexical
+parent), structs, interfaces, type aliases and constants. Other anonymous
+callbacks, destructured bindings and dynamically assigned members are omitted.
+Rust visibility distinguishes public/restricted/private; Go exported
+(uppercase-initial) names are public; TS accessibility modifiers are reported
+when declared; other visibility is unspecified. Export syntax is separate
+evidence, not inferred visibility.
 
 Calls, imports and exports are separate source occurrences with `status: unknown`.
 No target is resolved, no dependency edge is asserted, and macro expansions,

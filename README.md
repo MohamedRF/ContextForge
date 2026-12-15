@@ -105,13 +105,13 @@ Initialization creates `.contextforge/config.toml`. Indexing stores source text 
 For a fixture containing one source file, the first index returns:
 
 ```json
-{"schema_version":2,"added":1,"modified":0,"unchanged":0,"deleted":0,"total_files":1,"parsed_files":1,"partial_files":0}
+{"schema_version":2,"added":1,"modified":0,"unchanged":0,"deleted":0,"total_files":1,"parsed_files":1,"partial_files":0,"indexed_at":"2026-12-15T11:52:00Z"}
 ```
 
 Reindexing the unchanged fixture returns:
 
 ```json
-{"schema_version":2,"added":0,"modified":0,"unchanged":1,"deleted":0,"total_files":1,"parsed_files":0,"partial_files":0}
+{"schema_version":2,"added":0,"modified":0,"unchanged":1,"deleted":0,"total_files":1,"parsed_files":0,"partial_files":0,"indexed_at":"2026-12-15T11:52:00Z"}
 ```
 
 Eligible files are read and hashed on each run. Only changed database rows are written. Renames are handled as deletion plus addition. Status reports `freshness: "not_checked"`; it does not assert that cached source still matches the working tree. Run `doctor` or `memory status` for read-only hash validation (`validated_at_read` or `stale`).
@@ -135,6 +135,7 @@ Eligible files are read and hashed on each run. Only changed database rows are w
 | `contextforge context <query> --budget 4000 [--git]` | Pack deduplicated cited source as budgeted compact JSON |
 | `contextforge memory <status\|clear\|rebuild>` | Validate or explicitly reset/rebuild local structural knowledge |
 | `contextforge mcp` | Start the stdio MCP server |
+| `contextforge completions <bash\|zsh\|fish\|powershell\|elvish>` | Emit a shell completion script (no repository needed) |
 | `contextforge setup <claude\|codex\|cursor\|vscode> [--dry-run]` | Preview client-specific configuration without changing settings |
 
 Global options: `--root <directory>`, `--json`, and `--verbose`. Diagnostics go to stderr. In MCP mode, stdout is reserved for protocol messages.
@@ -221,8 +222,9 @@ Relative index roots live beneath `.contextforge`; an absolute path selects exte
 | Python | `.py` |
 | TypeScript | `.ts`, `.tsx` |
 | JavaScript | `.js`, `.jsx`, `.mjs`, `.cjs` |
+| Go | `.go` |
 
-All four languages have Tree-sitter syntax outlines; see [parser coverage and limits](docs/parsing.md). Discovery respects scoped `.gitignore`, `.contextforgeignore`, and configured exclusions. Binary data, invalid UTF-8, links, generated directories, and oversized files are skipped by policy.
+All five languages have Tree-sitter syntax outlines; see [parser coverage and limits](docs/parsing.md). Discovery respects scoped `.gitignore`, `.contextforgeignore`, and configured exclusions. Binary data, invalid UTF-8, links, generated directories, and oversized files are skipped by policy.
 
 Current index limits are **1000 eligible files**, **10000 yielded entries**, **depth 64**, and **64 MiB of snapshot text**. The default per-file limit is 1 MiB, configurable up to 16 MiB. A truncated inventory aborts indexing rather than deleting records from an incomplete scan. See [storage and privacy](docs/storage.md) for details.
 
