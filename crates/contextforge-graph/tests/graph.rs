@@ -146,6 +146,75 @@ fn qualified_methods_imports_and_containment_have_distinct_certainty() {
 }
 
 #[test]
+fn python_relative_and_plain_imports_resolve_by_path() {
+    let graph = graph(&[
+        ("pkg/__init__.py", ""),
+        ("pkg/sub/__init__.py", ""),
+        ("pkg/sub/sibling.py", "def sibling(): pass\n"),
+        ("pkg/other.py", "def thing(): pass\n"),
+        (
+            "pkg/sub/mod.py",
+            "from . import sibling\nfrom .sibling import sibling as alias\nimport pkg.other\nfrom ..other import thing\nimport os\n",
+        ),
+    ]);
+    let imports: Vec<_> = graph
+        .edges
+        .iter()
+        .filter(|edge| edge.kind == EdgeKind::Import && edge.path == "pkg/sub/mod.py")
+        .collect();
+    let targets: std::collections::BTreeSet<Option<&str>> =
+        imports.iter().map(|e| e.to.as_deref()).collect();
+    assert_eq!(
+        targets,
+        std::collections::BTreeSet::from([
+            Some("file:pkg/sub/sibling.py"),
+            Some("file:pkg/other.py"),
+            None,
+        ])
+    );
+    assert_eq!(imports.iter().filter(|e| e.to.is_some()).count(), 4);
+    assert!(
+        imports
+            .iter()
+            .filter(|e| e.to.is_some())
+            .all(|e| e.status == Status::Heuristic)
+    );
+    assert_eq!(imports.iter().filter(|e| e.to.is_none()).count(), 1);
+    assert!(
+        imports
+            .iter()
+            .filter(|e| e.to.is_none())
+            .all(|e| e.status == Status::Unknown)
+    );
+}
+
+#[test]
+fn explicit_js_extensions_resolve_across_supported_languages() {
+    let graph = graph(&[
+        ("src/a.ts", "import { x } from './lib.mjs';\n"),
+        ("src/lib.mjs", "export const x = 1;\n"),
+        ("src/b.js", "import './util';\n"),
+        ("src/util.mjs", "export const y = 2;\n"),
+    ]);
+    let imports: Vec<_> = graph
+        .edges
+        .iter()
+        .filter(|edge| edge.kind == EdgeKind::Import)
+        .collect();
+    assert_eq!(imports.len(), 2);
+    assert!(
+        imports
+            .iter()
+            .any(|e| e.to.as_deref() == Some("file:src/lib.mjs"))
+    );
+    assert!(
+        imports
+            .iter()
+            .any(|e| e.to.as_deref() == Some("file:src/util.mjs"))
+    );
+}
+
+#[test]
 fn stable_repeated_queries_and_partial_syntax_are_explicit() {
     let graph = graph(&[("a.rs", "fn a() { missing(); } fn broken(")]);
     assert!(graph.partial_syntax);
