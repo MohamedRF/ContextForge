@@ -342,3 +342,24 @@ Milestones B–E remain open. Still deferred: scoped/monorepo indexing beyond
 ignore patterns, filesystem watcher/auto-refresh, alias/re-export and
 tsconfig-path graph resolution, a model-specific tokenizer estimator, and
 crates.io publication.
+
+### CI audit fix — verified on Windows, 15 December 2026 (Milestones still open)
+
+- GitHub CI runs for the three preceding pushes failed only in the
+  `Rust dependency audit` job (all three OS jobs passed; the failure already
+  existed on `cb34b6e`). Local reproduction with cargo-audit 0.22.2 found
+  three 2026-12-06 advisories against locked serde_json 1.0.154:
+  RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659.
+- Fix is a lockfile-only update: `cargo update -p serde_json` moves
+  1.0.154 → 1.0.157 (the minimum fixed version for all three advisories);
+  no advisory was ignored. `audit.toml`'s accepted-warning inventory was
+  re-triaged for the current lockfile (12 allowed informational warnings:
+  5 unmaintained, glib unsound, 6 yanked including serde 1.0.229 and
+  sha2 0.11.2).
+- This supersedes the previous section's "cargo audit unavailable" note:
+  cargo-audit is now installed and run on this host.
+
+Checks: `cargo audit` exits 0 (12 allowed warnings, 0 vulnerabilities),
+`cargo test --workspace --locked` passes, `cargo fmt --all -- --check`
+clean. macOS/Linux CI jobs are covered by the GitHub run on this commit;
+no milestone checkbox changes.

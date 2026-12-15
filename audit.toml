@@ -19,6 +19,12 @@
 #   RUSTSEC-2026-0372  zvariant_derive unmaintained (Linux desktop only)
 #   RUSTSEC-2024-0429  glib          unsound       (Linux desktop only)
 #   (yanked)           async-executor yanked       (transitive, Linux desktop)
+#   (yanked)           pin-project-lite yanked     (transitive)
+#   (yanked)           serde / serde_core / serde_derive 1.0.229 yanked
+#   (yanked)           sha2 0.11.2 yanked          (transitive)
+# 12 allowed warnings total at the December 2026 lockfile; re-triaged then.
+# The December 2026 serde_json 1.0.154 advisories (RUSTSEC-2026-0649/-0650/
+# -0659) were fixed by updating the lockfile to serde_json 1.0.157, not ignored.
 
 [advisories]
 # No vulnerabilities are ignored. Any new advisory fails CI.
