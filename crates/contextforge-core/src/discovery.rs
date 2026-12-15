@@ -59,6 +59,27 @@ pub struct ProjectMap {
     pub method: &'static str,
 }
 
+/// One eligible source file captured during a scan, with validated content.
+pub struct ScannedSource {
+    pub path: String,
+    pub language: &'static str,
+    pub content: String,
+}
+
+/// Bounded scan retaining each eligible file's validated content.
+pub struct SourceScan {
+    pub sources: Vec<ScannedSource>,
+    pub truncated: bool,
+}
+
+struct ScanOutcome {
+    files: Vec<SourceFile>,
+    contents: Vec<String>,
+    truncated: bool,
+    truncation_reason: Option<&'static str>,
+    inspected_entries: usize,
+}
+
 fn language(path: &Path) -> Option<&'static str> {
     match path.extension()?.to_str()? {
         "rs" => Some("rust"),
@@ -154,6 +175,49 @@ impl Repository {
     /// Maps at most 1000 UTF-8 source files, inspecting at most 10000 entries.
     /// Skips links/reparse points, binary data, non-UTF-8 paths/content and oversized files.
     pub fn project_map(&self, limit: usize) -> Result<ProjectMap, Error> {
+        let outcome = self.scan(limit, false, &mut |_, _| true)?;
+        Ok(ProjectMap {
+            files: outcome.files,
+            truncated: outcome.truncated,
+            truncation_reason: outcome.truncation_reason,
+            inspected_entries: outcome.inspected_entries,
+            method: "filesystem_source_inventory",
+        })
+    }
+
+    /// Like [`Self::project_map`], but retains each eligible file's validated
+    /// content so callers that must read every source (indexing, hashing,
+    /// snapshots) read each file exactly once. `on_source(collected, bytes)`
+    /// runs after each eligible file is retained; returning false aborts the
+    /// scan with [`Error::Cancelled`].
+    pub fn scan_sources(
+        &self,
+        limit: usize,
+        on_source: &mut impl FnMut(usize, usize) -> bool,
+    ) -> Result<SourceScan, Error> {
+        let outcome = self.scan(limit, true, on_source)?;
+        let sources = outcome
+            .files
+            .into_iter()
+            .zip(outcome.contents)
+            .map(|(file, content)| ScannedSource {
+                path: file.path,
+                language: file.language,
+                content,
+            })
+            .collect();
+        Ok(SourceScan {
+            sources,
+            truncated: outcome.truncated,
+        })
+    }
+
+    fn scan(
+        &self,
+        limit: usize,
+        collect_contents: bool,
+        on_source: &mut impl FnMut(usize, usize) -> bool,
+    ) -> Result<ScanOutcome, Error> {
         if !(1..=1000).contains(&limit) {
             return Err(Error::InvalidLimit);
         }
@@ -209,13 +273,14 @@ impl Repository {
                 )
                 .is_ignore()
         });
-        let mut result = ProjectMap {
+        let mut result = ScanOutcome {
             files: Vec::new(),
+            contents: Vec::new(),
             truncated: false,
             truncation_reason: None,
             inspected_entries: 0,
-            method: "filesystem_source_inventory",
         };
+        let mut total_bytes = 0usize;
         for entry in builder.build() {
             if result.inspected_entries == 10_000 {
                 result.truncated = true;
@@ -272,6 +337,13 @@ impl Repository {
                 }
                 break;
             }
+            let bytes_len = bytes.len() as u64;
+            if collect_contents {
+                match String::from_utf8(bytes) {
+                    Ok(content) => result.contents.push(content),
+                    Err(_) => continue,
+                }
+            }
             #[cfg(windows)]
             let path = path.replace('\\', "/");
             #[cfg(not(windows))]
@@ -279,8 +351,12 @@ impl Repository {
             result.files.push(SourceFile {
                 path,
                 language,
-                bytes: bytes.len() as u64,
+                bytes: bytes_len,
             });
+            total_bytes += bytes_len as usize;
+            if !on_source(result.files.len(), total_bytes) {
+                return Err(Error::Cancelled);
+            }
         }
         if invalid_ignore.load(Ordering::Relaxed) {
             return Err(Error::Discovery);

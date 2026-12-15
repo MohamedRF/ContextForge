@@ -26,8 +26,11 @@ pub(crate) fn replace(
     path: &str,
     content: &str,
     outline: &Outline,
+    delete_existing: bool,
 ) -> Result<(), Error> {
-    delete(transaction, path)?;
+    if delete_existing {
+        delete(transaction, path)?;
+    }
     transaction.execute(
         "INSERT INTO outlines(path, payload, partial) VALUES (?1, ?2, ?3)",
         params![
@@ -41,7 +44,7 @@ pub(crate) fn replace(
         params![path, content],
     )?;
     let mut qualified = BTreeMap::new();
-    let mut insert = transaction.prepare("INSERT INTO symbols(id,path,name,qualified_name,kind,start_line,end_line,start_byte,end_byte,contains_errors) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)")?;
+    let mut insert = transaction.prepare_cached("INSERT INTO symbols(id,path,name,qualified_name,kind,start_line,end_line,start_byte,end_byte,contains_errors) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)")?;
     for symbol in &outline.symbols {
         let name = symbol
             .parent_symbol

@@ -116,8 +116,7 @@ pub fn analyze(repository: &Repository, path: &Path, limit: usize) -> Result<Out
     let normalized = relative.replace('\\', "/");
     #[cfg(windows)]
     let relative = normalized.as_str();
-    let map = repository.project_map(1000)?;
-    if !map.files.iter().any(|file| file.path == relative) {
+    if !repository.source_path_allowed(path)? {
         return Err(Error::Ineligible);
     }
     let source = repository.read_source(path)?;
@@ -132,6 +131,29 @@ pub fn parse_source(
     path: &str,
     source: &str,
     limit: usize,
+) -> Result<Outline, Error> {
+    parse_source_inner(repository_id, path, source, limit, None)
+}
+
+/// Parse supplied UTF-8 evidence reusing a fingerprint the caller already
+/// computed from the same bytes, avoiding a second hash of every file.
+pub fn parse_source_with_fingerprint(
+    repository_id: &str,
+    path: &str,
+    source: &str,
+    limit: usize,
+    fingerprint: &str,
+) -> Result<Outline, Error> {
+    parse_source_inner(repository_id, path, source, limit, Some(fingerprint))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn parse_source_inner(
+    repository_id: &str,
+    path: &str,
+    source: &str,
+    limit: usize,
+    fingerprint: Option<&str>,
 ) -> Result<Outline, Error> {
     if !(1..=1000).contains(&limit) {
         return Err(Error::Limit);
@@ -163,7 +185,7 @@ pub fn parse_source(
         repository_id: repository_id.to_owned(),
         path: path.to_owned(),
         language,
-        fingerprint: digest(bytes),
+        fingerprint: fingerprint.map_or_else(|| digest(bytes), str::to_owned),
         method: "tree_sitter_syntax",
         symbols: Vec::new(),
         occurrences: Vec::new(),

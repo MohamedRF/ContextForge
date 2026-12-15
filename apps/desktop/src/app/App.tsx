@@ -31,6 +31,8 @@ import { Search } from "../features/Search";
 import { Explorer } from "../features/Explorer";
 import { Integrations } from "../features/Integrations";
 import { DashboardOverview, ProjectCards } from "../features/Projects";
+import { Diagnostics } from "../features/Diagnostics";
+import { CommandPalette, type PaletteItem } from "../components/CommandPalette";
 import {
   ContextBuilder,
   Dependencies,
@@ -63,11 +65,41 @@ const descriptions: Record<View, string> = {
 
 export function App() {
   const client = useQueryClient();
-  const [view, setView] = useState<View>("Dashboard");
+  const [view, setViewState] = useState<View>(() => {
+    try {
+      const saved = localStorage.getItem("contextforge.view");
+      return navigation.some(([name]) => name === saved)
+        ? (saved as View)
+        : "Dashboard";
+    } catch {
+      return "Dashboard";
+    }
+  });
+  function setView(next: View) {
+    setViewState(next);
+    try {
+      localStorage.setItem("contextforge.view", next);
+    } catch {
+      // Persistence unavailable; navigation still works for this session.
+    }
+  }
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("contextforge.sidebar") === "collapsed";
+    } catch {
+      return false;
+    }
+  });
   const [citation, setCitation] = useState<Citation | null>(null);
-  const [toast, setToast] = useState("");
+  const [toast, setToast] = useState<{
+    message: string;
+    error: boolean;
+  } | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  function notify(message: string, error = false) {
+    setToast({ message, error });
+  }
   const [progress, setProgress] = useState<Record<number, Progress>>({});
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia("(prefers-color-scheme: dark)").matches,
@@ -92,6 +124,20 @@ export function App() {
     queryFn: () => api.status(id!),
     enabled: id !== null,
   });
+  const freshness = useQuery({
+    queryKey: ["index-freshness", id],
+    queryFn: () => api.checkIndexFreshness(id!),
+    enabled: id !== null,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+  const paletteFiles = useQuery({
+    queryKey: ["files", id],
+    queryFn: () => api.files(id!),
+    enabled: paletteOpen && id !== null,
+    retry: false,
+  });
   const statuses = useQueries({
     queries: (projects.data ?? []).map((project) => ({
       queryKey: ["status", project.id],
@@ -103,16 +149,16 @@ export function App() {
     onSuccess: async (result) => {
       if (result !== null) {
         chooseProject(result);
-        setToast("Repository added");
+        notify("Repository added");
         await client.invalidateQueries({ queryKey: ["projects"] });
       }
     },
-    onError: (error) => setToast(errorMessage(error)),
+    onError: (error) => notify(errorMessage(error), true),
   });
   const index = useMutation({
     mutationFn: (projectId: number) => api.index(projectId),
-    onSuccess: () => setToast("Index updated"),
-    onError: (error) => setToast(errorMessage(error)),
+    onSuccess: () => notify("Index updated"),
+    onError: (error) => notify(errorMessage(error), true),
     onSettled: async () => {
       await client.invalidateQueries();
     },
@@ -120,15 +166,15 @@ export function App() {
   const remove = useMutation({
     mutationFn: api.remove,
     onSuccess: async () => {
-      setToast("Registration removed. Source and indexes preserved.");
+      notify("Registration removed. Source and indexes preserved.");
       await client.invalidateQueries();
     },
-    onError: (error) => setToast(errorMessage(error)),
+    onError: (error) => notify(errorMessage(error), true),
   });
   const setTheme = useMutation({
     mutationFn: api.setTheme,
     onSuccess: () => void client.invalidateQueries({ queryKey: ["theme"] }),
-    onError: (error) => setToast(errorMessage(error)),
+    onError: (error) => notify(errorMessage(error), true),
   });
 
   useEffect(() => {
@@ -149,7 +195,7 @@ export function App() {
     const handle = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setView("Search");
+        setPaletteOpen((value) => !value);
       }
     };
     window.addEventListener("keydown", handle);
@@ -168,22 +214,22 @@ export function App() {
         if (disposed) fn();
         else unlisten = fn;
       })
-      .catch((error) => setToast(errorMessage(error)));
+      .catch((error) => notify(errorMessage(error), true));
     return () => {
       disposed = true;
       unlisten?.();
     };
   }, []);
   useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => setToast(""), 6000);
+    if (!toast || toast.error) return;
+    const timer = setTimeout(() => setToast(null), 6000);
     return () => clearTimeout(timer);
   }, [toast]);
   function chooseProject(projectId: number) {
     setSelectedId(projectId);
     void api
       .selectProject(projectId)
-      .catch((error) => setToast(errorMessage(error)));
+      .catch((error) => notify(errorMessage(error), true));
   }
   function openSource(next: Citation) {
     setCitation(next);
@@ -200,6 +246,44 @@ export function App() {
   const ready = statuses.filter(
     (result) => result.data?.index.state === "ready",
   ).length;
+  const paletteItems: PaletteItem[] = [
+    ...navigation.map(([name]) => ({
+      id: `view-${name}`,
+      label: `Go to ${name}`,
+      hint: "view",
+      run: () => setView(name),
+    })),
+    {
+      id: "add-repository",
+      label: "Add repository…",
+      hint: "action",
+      run: () => add.mutate(),
+    },
+    ...(id !== null
+      ? [
+          {
+            id: "index-current",
+            label: "Index current repository",
+            hint: "action",
+            run: () => index.mutate(id),
+          },
+        ]
+      : []),
+    ...(projects.data ?? []).map((item) => ({
+      id: `project-${item.id}`,
+      label: `Switch to ${item.name}`,
+      hint: item.path,
+      run: () => chooseProject(item.id),
+    })),
+    ...(id !== null
+      ? (paletteFiles.data?.files ?? []).map((file) => ({
+          id: `file-${file.path}`,
+          label: file.path,
+          hint: file.language,
+          run: () => openSource({ path: file.path, sourceKind: "file" }),
+        }))
+      : []),
+  ];
 
   return (
     <div className={`app ${collapsed ? "collapsed" : ""}`}>
@@ -251,7 +335,18 @@ export function App() {
           <button
             className="sidebar-collapse"
             aria-label="Toggle sidebar"
-            onClick={() => setCollapsed(!collapsed)}
+            onClick={() => {
+              const next = !collapsed;
+              setCollapsed(next);
+              try {
+                localStorage.setItem(
+                  "contextforge.sidebar",
+                  next ? "collapsed" : "expanded",
+                );
+              } catch {
+                // Persistence unavailable; this session keeps the choice.
+              }
+            }}
           >
             {collapsed ? (
               <Menu size={17} />
@@ -300,9 +395,9 @@ export function App() {
             <span className="topbar-divider" />
             <button
               className="icon-button"
-              title="Search code (Ctrl/Cmd K)"
-              aria-label="Go to search"
-              onClick={() => setView("Search")}
+              title="Commands, projects and files (Ctrl/Cmd K)"
+              aria-label="Open command palette"
+              onClick={() => setPaletteOpen(true)}
             >
               <SearchIcon size={17} />
             </button>
@@ -333,12 +428,15 @@ export function App() {
             />
           )}
           {toast && (
-            <div role="status" className="toast">
+            <div
+              role={toast.error ? "alert" : "status"}
+              className={toast.error ? "toast toast-error" : "toast"}
+            >
               <CircleDot size={16} />
-              {toast}
+              {toast.message}
               <button
                 aria-label="Dismiss notification"
-                onClick={() => setToast("")}
+                onClick={() => setToast(null)}
               >
                 ×
               </button>
@@ -353,19 +451,26 @@ export function App() {
                     if (id !== null)
                       void api
                         .cancel(id)
-                        .catch((error) => setToast(errorMessage(error)));
+                        .catch((error) => notify(errorMessage(error), true));
                   }}
                 >
                   Cancel
                 </button>
               </div>
-              <progress
-                max={Math.max(1, activeProgress.total)}
-                value={activeProgress.processed}
-              />
+              {activeProgress.total > 0 ? (
+                <progress
+                  max={activeProgress.total}
+                  value={activeProgress.processed}
+                  aria-label="Indexing progress"
+                />
+              ) : (
+                <progress aria-label="Indexing progress" />
+              )}
               <p className="small muted">
-                {activeProgress.processed} / {activeProgress.total} files ·{" "}
-                {(activeProgress.elapsed_ms / 1000).toFixed(1)}s
+                {activeProgress.total > 0
+                  ? `${activeProgress.processed} / ${activeProgress.total} files`
+                  : `${activeProgress.processed} files so far`}{" "}
+                · {(activeProgress.elapsed_ms / 1000).toFixed(1)}s
               </p>
             </div>
           )}
@@ -377,6 +482,7 @@ export function App() {
               ready={ready}
               totalFiles={totalFiles}
               version={application.data?.version}
+              freshness={freshness.data}
               setView={setView}
             />
           )}
@@ -390,12 +496,23 @@ export function App() {
               remove={remove}
               chooseProject={chooseProject}
               setView={setView}
+              selectedId={id}
+              freshness={freshness.data}
+              progresses={progress}
+              onCancelIndex={(projectId) => {
+                void api
+                  .cancel(projectId)
+                  .catch((error) => notify(errorMessage(error), true));
+              }}
             />
           )}
           {id === null &&
             !["Dashboard", "Projects", "Settings"].includes(view) && (
               <Empty title="Select a repository first">
-                Add a local folder from Projects to use this tool.
+                Add a local folder from Projects to use this tool.{" "}
+                <button className="small" onClick={() => setView("Projects")}>
+                  Go to Projects
+                </button>
               </Empty>
             )}
           {id !== null && (
@@ -460,6 +577,11 @@ export function App() {
                 telemetry or automatic updater is enabled. Source directories
                 are read only; managed metadata is written under .contextforge.
               </Notice>
+              {id !== null ? (
+                <Diagnostics id={id} />
+              ) : (
+                <Notice>Select a repository to run index diagnostics.</Notice>
+              )}
               <h2>Storage and recovery</h2>
               <p>
                 Project registrations live in the operating system's local
@@ -482,6 +604,11 @@ export function App() {
           </footer>
         </div>
       </main>
+      <CommandPalette
+        open={paletteOpen}
+        items={paletteItems}
+        onClose={() => setPaletteOpen(false)}
+      />
     </div>
   );
 }

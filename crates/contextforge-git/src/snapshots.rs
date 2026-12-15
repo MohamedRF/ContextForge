@@ -292,16 +292,30 @@ fn tree_snapshot(
 }
 
 fn worktree(repository: &Repository, tracked: &Snapshot) -> Result<Snapshot, Error> {
-    let map = repository.project_map(1000)?;
-    if map.truncated {
+    // Read-once scan; the byte cap aborts it before oversized input is held.
+    let mut snapshot_too_large = false;
+    let scan = match repository.scan_sources(1000, &mut |_, bytes| {
+        if bytes > 64 * 1024 * 1024 {
+            snapshot_too_large = true;
+            return false;
+        }
+        true
+    }) {
+        Ok(scan) => scan,
+        Err(contextforge_core::Error::Cancelled) if snapshot_too_large => {
+            return Err(Error::Limit);
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if scan.truncated {
         return Err(Error::Limit);
     }
     let mut files = BTreeMap::new();
-    for file in map.files {
+    for source in scan.sources {
         files.insert(
-            file.path.clone(),
+            source.path,
             Source {
-                text: Some(repository.read_source(Path::new(&file.path))?),
+                text: Some(source.content),
                 reason: None,
                 revision: None,
             },

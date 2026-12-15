@@ -6,8 +6,10 @@ import type {
   Impact,
   IndexFreshness,
   Integration,
+  KnowledgeStatus,
   Project,
   ProjectMap,
+  SearchFilters,
   SearchResults,
   Status,
   Theme,
@@ -64,6 +66,33 @@ export function normalizePath(path: string): string {
   }
   return trimmed;
 }
+/** Mirror the Rust filter bounds; empty values become null (no filter). */
+export function searchFilterArgs(filters?: SearchFilters): {
+  path: string | null;
+  language: string | null;
+  kind: string | null;
+} {
+  const clean = (value: string | undefined, label: string, max: number) => {
+    const trimmed = value?.trim() ?? "";
+    if (!trimmed) return null;
+    if (trimmed.length > max || hasControlCharacters(trimmed)) {
+      throw new Error(`${label} must be 1–${max} characters`);
+    }
+    return trimmed;
+  };
+  const language = clean(filters?.language, "Language filter", 64);
+  if (
+    language !== null &&
+    !["rust", "python", "typescript", "javascript"].includes(language)
+  ) {
+    throw new Error("Language filter must be a supported language");
+  }
+  return {
+    path: clean(filters?.path, "Path filter", 256),
+    language,
+    kind: clean(filters?.kind, "Symbol-kind filter", 64),
+  };
+}
 export const api = {
   applicationStatus: () =>
     invoke<{
@@ -80,12 +109,19 @@ export const api = {
   index: (id: number) =>
     invoke<Record<string, number>>("index_project", { id }),
   cancel: (id: number) => invoke<void>("cancel_indexing", { id }),
-  search: (id: number, query: string, offset = 0) =>
+  search: (id: number, query: string, offset = 0, filters?: SearchFilters) =>
     invoke<SearchResults>("search_code", {
       id,
       query: normalizeQuery(query),
       offset: clampOffset(offset),
+      ...searchFilterArgs(filters),
     }),
+  knowledge: (id: number) =>
+    invoke<KnowledgeStatus>("knowledge_status", { id }),
+  clearKnowledge: (id: number) =>
+    invoke<{ cleared: number }>("clear_knowledge", { id }),
+  rebuildKnowledge: (id: number) =>
+    invoke<Record<string, number>>("rebuild_knowledge", { id }),
   files: (id: number) => invoke<ProjectMap>("project_files", { id }),
   preview: (id: number, path: string, offset = 0) =>
     invoke<FilePreview>("file_preview", {

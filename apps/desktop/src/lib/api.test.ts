@@ -7,6 +7,7 @@ import {
   normalizePath,
   normalizeQuery,
   normalizeSelector,
+  searchFilterArgs,
 } from "./api";
 
 describe("desktop api validation mirrors Rust bounds", () => {
@@ -47,6 +48,26 @@ describe("desktop api validation mirrors Rust bounds", () => {
     );
     expect(() => normalizePath("C:\\project\\file.rs")).toThrow(
       "must be relative to the repository",
+    );
+  });
+  it("normalizes search filters to nullable native arguments", () => {
+    expect(searchFilterArgs()).toEqual({
+      path: null,
+      language: null,
+      kind: null,
+    });
+    expect(
+      searchFilterArgs({ path: "  src/auth ", language: "rust", kind: " fn " }),
+    ).toEqual({ path: "src/auth", language: "rust", kind: "fn" });
+    expect(searchFilterArgs({ path: "   " }).path).toBeNull();
+    expect(() => searchFilterArgs({ language: "go" })).toThrow(
+      "supported language",
+    );
+    expect(() => searchFilterArgs({ kind: "x".repeat(65) })).toThrow(
+      "Symbol-kind filter must be 1–64",
+    );
+    expect(() => searchFilterArgs({ path: "a\x00b" })).toThrow(
+      "Path filter must be 1–256",
     );
   });
   it("extracts messages from Tauri and plain errors", () => {

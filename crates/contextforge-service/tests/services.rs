@@ -124,6 +124,32 @@ fn cancellation_rolls_back_source_and_derived_index_together() {
 }
 
 #[test]
+fn cancellation_during_read_once_scan_preserves_committed_snapshot() {
+    let temp = tempfile::tempdir().unwrap();
+    fs::write(temp.path().join("a.rs"), "fn original() {}\n").unwrap();
+    let repo = Repository::open(Some(temp.path()), temp.path()).unwrap();
+    repo.init().unwrap();
+    let repo = Repository::open(Some(temp.path()), temp.path()).unwrap();
+    index::index(&repo).unwrap();
+    fs::write(temp.path().join("a.rs"), "fn replacement() {}\n").unwrap();
+    let result = index::index_controlled(&repo, false, &mut |phase, _, _| phase != "reading");
+    assert!(matches!(result, Err(index::Error::Cancelled)));
+    assert_eq!(index::status(&repo).unwrap().files, 1);
+    assert!(
+        !index::search::search(&repo, "original", 10, 0)
+            .unwrap()
+            .results
+            .is_empty()
+    );
+    assert!(
+        index::search::search(&repo, "replacement", 10, 0)
+            .unwrap()
+            .results
+            .is_empty()
+    );
+}
+
+#[test]
 fn registry_at_capacity_readds_existing_but_rejects_new() {
     let temp = tempfile::tempdir().unwrap();
     let registry = Registry::open(&temp.path().join("state")).unwrap();

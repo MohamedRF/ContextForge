@@ -235,3 +235,27 @@ fn repository_policy_and_changed_source_are_enforced_without_writes() {
     assert!(analyze(&repo, &temp.path().join("a.rs"), 10).is_err());
     assert!(!temp.path().join(".contextforge").exists());
 }
+
+#[test]
+fn analyze_outlines_one_path_without_reindexing_the_repository() {
+    let temp = tempfile::tempdir().unwrap();
+    for index in 0..40 {
+        fs::write(
+            temp.path().join(format!("file_{index:02}.rs")),
+            format!("fn symbol_{index}() {{}}\n"),
+        )
+        .unwrap();
+    }
+    let repo = Repository::open(Some(temp.path()), temp.path()).unwrap();
+    let outline = analyze(&repo, Path::new("file_39.rs"), 10).unwrap();
+    assert_eq!(outline.path, "file_39.rs");
+    assert_eq!(outline.symbols[0].name, "symbol_39");
+    // Editing an unrelated file does not change this file's outline identity.
+    fs::write(temp.path().join("file_00.rs"), "fn changed() {}\n").unwrap();
+    let again = analyze(&repo, Path::new("file_39.rs"), 10).unwrap();
+    assert_eq!(again.fingerprint, outline.fingerprint);
+    assert_eq!(
+        serde_json::to_value(&again).unwrap(),
+        serde_json::to_value(&outline).unwrap()
+    );
+}

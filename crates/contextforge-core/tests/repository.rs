@@ -251,6 +251,43 @@ fn junctions_are_not_followed() {
     fs::remove_dir(&metadata).unwrap();
 }
 
+#[test]
+fn scan_sources_retains_the_contents_project_map_validates_once() {
+    let temp = tempdir().unwrap();
+    fs::write(temp.path().join("a.rs"), "fn a() {}\n").unwrap();
+    fs::write(temp.path().join("b.py"), "def b():\n    pass\n").unwrap();
+    fs::write(temp.path().join("binary.rs"), [0, 1]).unwrap();
+    fs::write(temp.path().join(".contextforgeignore"), "b.py\n").unwrap();
+    let repo = Repository::open(Some(temp.path()), temp.path()).unwrap();
+    let map = repo.project_map(10).unwrap();
+    let mut seen = Vec::new();
+    let scan = repo
+        .scan_sources(10, &mut |collected, bytes| {
+            seen.push((collected, bytes));
+            true
+        })
+        .unwrap();
+    assert!(!map.truncated);
+    assert!(!scan.truncated);
+    assert_eq!(scan.sources.len(), map.files.len());
+    assert_eq!(scan.sources.len(), 1);
+    assert_eq!(scan.sources[0].path, map.files[0].path);
+    assert_eq!(scan.sources[0].language, map.files[0].language);
+    assert_eq!(scan.sources[0].content, "fn a() {}\n");
+    assert_eq!(scan.sources[0].content.len() as u64, map.files[0].bytes);
+    assert_eq!(seen, vec![(1, scan.sources[0].content.len())]);
+    // A limit truncates identically in both views.
+    fs::remove_file(temp.path().join(".contextforgeignore")).unwrap();
+    assert!(repo.project_map(1).unwrap().truncated);
+    assert!(repo.scan_sources(1, &mut |_, _| true).unwrap().truncated);
+    // Cancellation aborts the scan instead of returning partial contents.
+    let cancelled = repo.scan_sources(10, &mut |_, _| false);
+    assert!(matches!(
+        cancelled,
+        Err(contextforge_core::Error::Cancelled)
+    ));
+}
+
 #[cfg(unix)]
 #[test]
 fn symlinks_are_not_followed() {

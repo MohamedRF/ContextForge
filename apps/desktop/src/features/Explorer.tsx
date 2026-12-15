@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { FileCode2 } from "lucide-react";
 import { api } from "../lib/api";
@@ -6,6 +6,13 @@ import { Code, Empty, Failure, Notice, Pending } from "../components/common";
 import type { Citation } from "../lib/types";
 
 type CitationState = "file" | "match" | "edited" | "deleted";
+
+const languageShort: Record<string, string> = {
+  rust: "rs",
+  python: "py",
+  typescript: "ts",
+  javascript: "js",
+};
 
 const stateLabels: Record<CitationState, string> = {
   file: "Current source · read only",
@@ -26,8 +33,10 @@ export function Explorer({
   // Local active citation so a file-list click can drop the captured context.
   const [active, setActive] = useState<Citation | null>(citation);
   const [offset, setOffset] = useState(0);
+  const [jump, setJump] = useState<{ start: number; end: number } | null>(null);
   useEffect(() => {
     setActive(citation);
+    setJump(null);
     setOffset(citation?.startLine ? Math.max(0, citation.startLine - 1) : 0);
   }, [citation]);
   const path = active?.path ?? "";
@@ -53,17 +62,48 @@ export function Explorer({
     else if (source.data) state = "edited";
   }
   const highlight =
-    state === "match" && captured?.startLine
+    jump ??
+    (state === "match" && captured?.startLine
       ? {
           start: captured.startLine,
           end: captured.endLine ?? captured.startLine,
         }
-      : undefined;
+      : undefined);
 
   function openFile(next: string) {
     setActive({ path: next, sourceKind: "file" });
     setOffset(0);
+    setJump(null);
     onOpen({ path: next, sourceKind: "file" });
+  }
+
+  function jumpToLine(startLine: number, endLine?: number) {
+    setOffset(Math.max(0, startLine - 1));
+    setJump({ start: startLine, end: endLine ?? startLine });
+  }
+
+  function onFileListKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const buttons = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>(".file"),
+    );
+    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (index < 0) return;
+    event.preventDefault();
+    buttons[index + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
+  }
+
+  const visibleFiles =
+    files.data?.files.filter((file) =>
+      file.path.toLowerCase().includes(filter.toLowerCase()),
+    ) ?? [];
+  const groupedFiles = new Map<string, typeof visibleFiles>();
+  for (const file of visibleFiles) {
+    const slash = file.path.lastIndexOf("/");
+    const directory = slash >= 0 ? file.path.slice(0, slash) : "";
+    const group = groupedFiles.get(directory) ?? [];
+    group.push(file);
+    groupedFiles.set(directory, group);
   }
 
   return (
@@ -79,7 +119,9 @@ export function Explorer({
           onChange={(e) => setFilter(e.target.value)}
         />
         {files.isPending && <Pending />}
-        {files.error && <Failure error={files.error} />}
+        {files.error && (
+          <Failure error={files.error} retry={() => void files.refetch()} />
+        )}
         {files.data?.truncated && (
           <Notice>
             File map limited at{" "}
@@ -87,22 +129,32 @@ export function Explorer({
             indexing with ignore patterns.
           </Notice>
         )}
-        <div className="file-list">
-          {files.data?.files
-            .filter((file) =>
-              file.path.toLowerCase().includes(filter.toLowerCase()),
-            )
-            .map((file) => (
-              <button
-                key={file.path}
-                className={path === file.path ? "file active" : "file"}
-                title={file.path}
-                onClick={() => openFile(file.path)}
-              >
-                <FileCode2 size={14} />
-                {file.path}
-              </button>
-            ))}
+        <div className="file-list" onKeyDown={onFileListKeyDown}>
+          {[...groupedFiles.entries()].map(([directory, dirFiles]) => (
+            <div key={directory || "__root"}>
+              <div className="file-dir">
+                {directory || "(root)"}{" "}
+                <span className="muted">{dirFiles.length}</span>
+              </div>
+              {dirFiles.map((file) => (
+                <button
+                  key={file.path}
+                  className={path === file.path ? "file active" : "file"}
+                  title={file.path}
+                  onClick={() => openFile(file.path)}
+                >
+                  <FileCode2 size={14} />
+                  {file.path}
+                  <span className="badge lang-badge">
+                    {languageShort[file.language] ?? file.language}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ))}
+          {files.data && visibleFiles.length === 0 && (
+            <p className="muted small">No files match “{filter}”.</p>
+          )}
         </div>
       </aside>
       <section className="source-panel">
@@ -147,7 +199,7 @@ export function Explorer({
                   className="small"
                   key={symbol.id}
                   onClick={() =>
-                    setOffset(Math.max(0, symbol.span.start_line - 1))
+                    jumpToLine(symbol.span.start_line, symbol.span.end_line)
                   }
                 >
                   {symbol.kind} <strong>{symbol.name}</strong>{" "}
@@ -189,9 +241,15 @@ export function Explorer({
                 {source.data.outline.occurrences.length})
               </summary>
               {source.data.outline.occurrences.map((item, i) => (
-                <p className="mono small" key={i}>
+                <button
+                  className="text-button mono small occurrence-link"
+                  key={i}
+                  onClick={() =>
+                    jumpToLine(item.span.start_line, item.span.end_line)
+                  }
+                >
                   {item.kind} · {item.text} · line {item.span.start_line}
-                </p>
+                </button>
               ))}
             </details>
           </>

@@ -302,29 +302,35 @@ pub fn index_controlled(
     if !progress("discovering", 0, 0) {
         return Err(Error::Cancelled);
     }
-    let map = repository.project_map(1000)?;
-    if map.truncated {
-        return Err(Error::Truncated);
-    }
-    let mut documents = Vec::new();
-    let mut total_bytes = 0;
-    let total = map.files.len();
-    for (position, file) in map.files.into_iter().enumerate() {
-        if !progress("reading", position, total) {
-            return Err(Error::Cancelled);
+    // One read-once scan retains validated contents; the byte cap aborts the
+    // scan itself so an oversized snapshot is never fully materialized.
+    let mut snapshot_too_large = false;
+    let scan = match repository.scan_sources(1000, &mut |collected, bytes| {
+        if bytes > 64 * 1024 * 1024 {
+            snapshot_too_large = true;
+            return false;
         }
-        let content = repository.read_source(Path::new(&file.path))?;
-        total_bytes += content.len();
-        if total_bytes > 64 * 1024 * 1024 {
+        progress("reading", collected, 0)
+    }) {
+        Ok(scan) => scan,
+        Err(contextforge_core::Error::Cancelled) if snapshot_too_large => {
             return Err(Error::SnapshotTooLarge);
         }
-        documents.push((
-            file.path,
-            file.language,
-            digest(content.as_bytes()),
-            content,
-        ));
+        Err(contextforge_core::Error::Cancelled) => return Err(Error::Cancelled),
+        Err(error) => return Err(error.into()),
+    };
+    if scan.truncated {
+        return Err(Error::Truncated);
     }
+    let total = scan.sources.len();
+    let documents: Vec<Document> = scan
+        .sources
+        .into_iter()
+        .map(|source| {
+            let fingerprint = digest(source.content.as_bytes());
+            (source.path, source.language, fingerprint, source.content)
+        })
+        .collect();
     let repository_identity = identity(repository);
     // Prepare syntax before taking the write lock. Unchanged schema-2 files are not reparsed.
     // A write-capable connection is necessary for SQLite hot-journal recovery after
@@ -342,16 +348,30 @@ pub fn index_controlled(
         (BTreeMap::new(), 0)
     };
     let mut prepared = BTreeMap::new();
-    for (position, (path, _, fingerprint, content)) in documents.iter().enumerate() {
-        if !progress("parsing", position, total) {
+    let needs_parse = |path: &str, fingerprint: &str| {
+        rebuild
+            || old_version != 2
+            || anticipated.get(path).map(String::as_str) != Some(fingerprint)
+    };
+    // Parse in chunks between progress checks; large chunks fan out to worker
+    // threads while outlines still land in the map keyed by path.
+    const PARSE_CHUNK: usize = 64;
+    let mut chunk_start = 0usize;
+    while chunk_start < documents.len() {
+        if !progress("parsing", chunk_start, total) {
             return Err(Error::Cancelled);
         }
-        if rebuild || old_version != 2 || anticipated.get(path) != Some(fingerprint) {
-            prepared.insert(
-                path.clone(),
-                contextforge_parser::parse_source(&repository_identity, path, content, 1000)?,
-            );
+        let chunk_end = (chunk_start + PARSE_CHUNK).min(documents.len());
+        let targets: Vec<usize> = (chunk_start..chunk_end)
+            .filter(|&index| {
+                let (path, _, fingerprint, _) = &documents[index];
+                needs_parse(path, fingerprint)
+            })
+            .collect();
+        for (index, outline) in parse_targets(&documents, &targets, &repository_identity)? {
+            prepared.insert(documents[index].0.clone(), outline);
         }
+        chunk_start = chunk_end;
     }
     let mut connection = connection(repository, true)?.ok_or(Error::NotInitialized)?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -386,18 +406,29 @@ pub fn index_controlled(
         partial_files: 0,
     };
     {
+        // Rebuilds replace every derived row; clearing once here lets each file
+        // insert fresh rows instead of deleting (including costly unindexed
+        // FTS5 lookups by path) before inserting. A schema migration creates
+        // empty derived tables, which is equivalent.
+        let derived_cleared = needs_migration || rebuild;
+        if rebuild && !needs_migration {
+            transaction.execute_batch(
+                "DELETE FROM symbols; DELETE FROM outlines; DELETE FROM source_fts;",
+            )?;
+        }
         let mut upsert = transaction.prepare("INSERT INTO files (path, language, fingerprint, content, bytes) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(path) DO UPDATE SET language = excluded.language, fingerprint = excluded.fingerprint, content = excluded.content, bytes = excluded.bytes")?;
         for (position, (path, language, fingerprint, content)) in documents.into_iter().enumerate()
         {
             if !progress("writing", position, total) {
                 return Err(Error::Cancelled);
             }
+            let existed = previous.contains_key(&path);
             match previous.remove(&path) {
                 Some(old) if old == fingerprint => {
                     report.unchanged += 1;
                     if needs_migration || rebuild {
                         let outline = prepared.remove(&path).ok_or(Error::Concurrent)?;
-                        derived::replace(&transaction, &path, &content, &outline)?;
+                        derived::replace(&transaction, &path, &content, &outline, false)?;
                     }
                     continue;
                 }
@@ -413,7 +444,15 @@ pub fn index_controlled(
                 content.len() as i64
             ])?;
             let outline = prepared.remove(&path).ok_or(Error::Concurrent)?;
-            derived::replace(&transaction, &path, &content, &outline)?;
+            // Brand-new paths have no derived rows to delete; skipping the
+            // deletes avoids an unindexed FTS5 scan per added file.
+            derived::replace(
+                &transaction,
+                &path,
+                &content,
+                &outline,
+                existed && !derived_cleared,
+            )?;
         }
         let mut delete = transaction.prepare("DELETE FROM files WHERE path = ?1")?;
         for path in previous.keys() {
@@ -438,4 +477,73 @@ fn fingerprints(connection: &Connection) -> Result<BTreeMap<String, String>, Err
     let mut statement = connection.prepare("SELECT path, fingerprint FROM files ORDER BY path")?;
     let records = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
     Ok(records.collect::<Result<BTreeMap<_, _>, _>>()?)
+}
+
+/// One captured source document: path, language, fingerprint, content.
+type Document = (String, &'static str, String, String);
+
+/// Parse the documents at `targets` indices, in target order. Small batches
+/// parse inline; larger batches split across worker threads, each owning its
+/// Tree-sitter parsers, for identical outlines at higher throughput.
+fn parse_targets(
+    documents: &[Document],
+    targets: &[usize],
+    repository_identity: &str,
+) -> Result<Vec<(usize, contextforge_parser::Outline)>, Error> {
+    let parse_one = |index: usize| {
+        let (path, _, fingerprint, content) = &documents[index];
+        (
+            index,
+            contextforge_parser::parse_source_with_fingerprint(
+                repository_identity,
+                path,
+                content,
+                1000,
+                fingerprint,
+            ),
+        )
+    };
+    let workers = if targets.len() >= 32 {
+        std::thread::available_parallelism()
+            .map(|count| count.get().min(8))
+            .unwrap_or(1)
+    } else {
+        1
+    };
+    if workers <= 1 {
+        return targets
+            .iter()
+            .map(|&index| {
+                parse_one(index)
+                    .1
+                    .map(|outline| (index, outline))
+                    .map_err(Error::Parse)
+            })
+            .collect();
+    }
+    let group_size = targets.len().div_ceil(workers);
+    let groups: Vec<&[usize]> = targets.chunks(group_size).collect();
+    let grouped = std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(groups.len());
+        for group in groups {
+            handles.push(scope.spawn(move || {
+                group
+                    .iter()
+                    .map(|&index| parse_one(index))
+                    .collect::<Vec<_>>()
+            }));
+        }
+        handles
+            .into_iter()
+            .map(|handle| handle.join())
+            .collect::<Vec<_>>()
+    });
+    let mut parsed = Vec::with_capacity(targets.len());
+    for group in grouped {
+        let group = group.map_err(|_| Error::Parse(contextforge_parser::Error::Grammar))?;
+        for (index, result) in group {
+            parsed.push((index, result?));
+        }
+    }
+    Ok(parsed)
 }

@@ -54,6 +54,7 @@ function mount() {
   );
 }
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
   vi.mocked(api.theme).mockResolvedValue("dark");
   vi.mocked(api.projects).mockResolvedValue([]);
@@ -101,7 +102,7 @@ describe("Desktop navigation and native operations", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(api.projects).toHaveBeenCalledTimes(2));
   });
-  it("opens keyboard search and debounces queries through the typed native adapter", async () => {
+  it("opens the command palette from the keyboard and debounces search queries", async () => {
     vi.mocked(api.projects).mockResolvedValue([
       { id: 7, name: "fixture", path: "/fixture", available: true },
     ]);
@@ -114,17 +115,22 @@ describe("Desktop navigation and native operations", () => {
     mount();
     await screen.findByText("fixture", { selector: "button.project-name" });
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const paletteInput = await screen.findByRole("textbox", {
+      name: "Command palette",
+    });
+    fireEvent.change(paletteInput, { target: { value: "Go to Search" } });
+    fireEvent.keyDown(paletteInput, { key: "Enter" });
     fireEvent.change(
       await screen.findByRole("textbox", { name: "Search code" }),
       { target: { value: "authenticate" } },
     );
     expect(api.search).not.toHaveBeenCalled();
     await waitFor(() =>
-      expect(api.search).toHaveBeenCalledWith(7, "authenticate", 0),
+      expect(api.search).toHaveBeenCalledWith(7, "authenticate", 0, {}),
     );
     expect(await screen.findByText("No matches")).toBeInTheDocument();
   });
-  it("checks freshness on demand, reindexes stale results, and checks again", async () => {
+  it("checks freshness automatically, reindexes stale results, and rechecks", async () => {
     vi.mocked(api.projects).mockResolvedValue([
       { id: 7, name: "fixture", path: "/fixture", available: true },
     ]);
@@ -135,16 +141,14 @@ describe("Desktop navigation and native operations", () => {
     vi.mocked(api.index).mockResolvedValue({});
     mount();
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
-    const check = await screen.findByRole("button", {
-      name: "Check freshness",
-    });
     const matched =
       "The index matched eligible source files at the last check.";
-    expect(api.checkIndexFreshness).not.toHaveBeenCalled();
-    expect(screen.getByText("Index freshness unchecked")).toBeInTheDocument();
-
-    fireEvent.click(check);
     expect(await screen.findByText(matched)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(api.checkIndexFreshness).toHaveBeenCalledTimes(1),
+    );
+    const check = screen.getByRole("button", { name: "Recheck freshness" });
+
     fireEvent.click(check);
     expect(
       await screen.findByText(
@@ -166,11 +170,18 @@ describe("Desktop navigation and native operations", () => {
     ]);
 
     fireEvent.click(screen.getByRole("button", { name: "Dashboard" }));
-    fireEvent.click(screen.getByRole("button", { name: "Go to search" }));
-    expect(screen.getByText("Index freshness unchecked")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open command palette" }),
+    );
+    const paletteInput = await screen.findByRole("textbox", {
+      name: "Command palette",
+    });
+    fireEvent.change(paletteInput, { target: { value: "Go to Search" } });
+    fireEvent.keyDown(paletteInput, { key: "Enter" });
+    expect(await screen.findByText(matched)).toBeInTheDocument();
     expect(api.checkIndexFreshness).toHaveBeenCalledTimes(3);
     vi.mocked(api.checkIndexFreshness).mockResolvedValueOnce("missing");
-    fireEvent.click(screen.getByRole("button", { name: "Check freshness" }));
+    fireEvent.click(screen.getByRole("button", { name: "Recheck freshness" }));
     expect(
       await screen.findByRole("button", { name: "Index repository" }),
     ).toBeEnabled();

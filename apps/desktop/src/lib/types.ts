@@ -153,3 +153,23 @@ export interface Integration {
   verification: string;
 }
 export type Theme = "system" | "dark" | "light";
+export interface SearchFilters {
+  path?: string;
+  language?: string;
+  kind?: string;
+}
+export interface KnowledgeStatus {
+  state: string;
+  schema_version: number | null;
+  freshness: string;
+  added: number;
+  changed_or_removed: number;
+  provenance: string;
+  files: {
+    path: string;
+    language: string;
+    fingerprint: string;
+    valid: boolean;
+    symbols: number | null;
+  }[];
+}

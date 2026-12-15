@@ -212,19 +212,63 @@ fn cancel_indexing(id: i64, state: tauri::State<'_, State>) -> Result<(), String
     Ok(())
 }
 
+fn clean_filter(value: Option<String>) -> Option<String> {
+    value
+        .filter(|value| !value.trim().is_empty())
+        .map(|value| value.trim().to_owned())
+}
+
 #[tauri::command]
 async fn search_code(
     id: i64,
     query: String,
     offset: usize,
+    path: Option<String>,
+    language: Option<String>,
+    kind: Option<String>,
     state: tauri::State<'_, State>,
 ) -> Result<Value, String> {
+    let filters = index::search::Filters {
+        path: clean_filter(path),
+        language: clean_filter(language),
+        kind: clean_filter(kind),
+    };
     work(&state, move |registry| {
-        Ok(serde_json::to_value(index::search::search(
+        Ok(serde_json::to_value(index::search::search_filtered(
             &registry.repository(id)?,
             &query,
             30,
             offset,
+            &filters,
+        )?)?)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn knowledge_status(id: i64, state: tauri::State<'_, State>) -> Result<Value, String> {
+    work(&state, move |registry| {
+        Ok(serde_json::to_value(index::memory::status(
+            &registry.repository(id)?,
+        )?)?)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn clear_knowledge(id: i64, state: tauri::State<'_, State>) -> Result<Value, String> {
+    work(&state, move |registry| {
+        let cleared = index::memory::clear(&registry.repository(id)?)?;
+        Ok(json!({"cleared": cleared}))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn rebuild_knowledge(id: i64, state: tauri::State<'_, State>) -> Result<Value, String> {
+    work(&state, move |registry| {
+        Ok(serde_json::to_value(index::memory::rebuild(
+            &registry.repository(id)?,
         )?)?)
     })
     .await
@@ -507,6 +551,9 @@ fn main() {
             remove_project,
             project_status,
             check_index_freshness,
+            knowledge_status,
+            clear_knowledge,
+            rebuild_knowledge,
             index_project,
             cancel_indexing,
             search_code,

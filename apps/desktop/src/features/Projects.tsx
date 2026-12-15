@@ -11,7 +11,7 @@ import {
   Search as SearchIcon,
   ShieldCheck,
 } from "lucide-react";
-import type { Project, Status } from "../lib/types";
+import type { IndexFreshness, Progress, Project, Status } from "../lib/types";
 import { Empty, Failure } from "../components/common";
 
 type Navigate = (
@@ -19,7 +19,17 @@ type Navigate = (
 ) => void;
 type ProjectsQuery = { data?: Project[] };
 type StatusQuery = { data?: Status; error?: unknown };
-type Mutation = { isPending: boolean; mutate: (id: number) => void };
+type Mutation = {
+  isPending: boolean;
+  variables?: number | undefined;
+  mutate: (id: number) => void;
+};
+
+const freshnessMetric: Record<IndexFreshness, string> = {
+  missing: "no index captured",
+  validated_at_read: "validated at last check",
+  stale: "stale — reindex recommended",
+};
 
 export function DashboardOverview({
   id,
@@ -28,6 +38,7 @@ export function DashboardOverview({
   ready,
   totalFiles,
   version,
+  freshness,
   setView,
 }: {
   id: number | null;
@@ -36,6 +47,7 @@ export function DashboardOverview({
   ready: number;
   totalFiles: number;
   version?: string;
+  freshness?: IndexFreshness;
   setView: Navigate;
 }) {
   return (
@@ -104,7 +116,12 @@ export function DashboardOverview({
           <span>Selected index</span>
           <strong className="word">{status.data?.index.state ?? "—"}</strong>
           <small>
-            Freshness {status.data?.index.freshness ?? "not checked"}
+            Freshness{" "}
+            {id === null
+              ? "no repository"
+              : freshness
+                ? freshnessMetric[freshness]
+                : "checking…"}
           </small>
         </div>
         <div className="card metric">
@@ -136,6 +153,10 @@ export function ProjectCards({
   remove,
   chooseProject,
   setView,
+  selectedId,
+  freshness,
+  progresses,
+  onCancelIndex,
 }: {
   view: "Dashboard" | "Projects";
   languages: string[];
@@ -145,6 +166,10 @@ export function ProjectCards({
   remove: Mutation;
   chooseProject: (id: number) => void;
   setView: Navigate;
+  selectedId: number | null;
+  freshness?: IndexFreshness;
+  progresses: Record<number, Progress>;
+  onCancelIndex: (id: number) => void;
 }) {
   return (
     <>
@@ -155,66 +180,106 @@ export function ProjectCards({
         </Empty>
       )}
       <div className="project-grid">
-        {projects.data?.map((item, i) => (
-          <article className="card project-card" key={item.id}>
-            <div className="row spread">
-              <FolderGit2 size={24} />
-              <span className="badge">
-                {!item.available
-                  ? "Unavailable"
-                  : (statuses[i]?.data?.index.state ?? "Checking")}
-              </span>
-            </div>
-            <button
-              className="project-name text-button"
-              onClick={() => chooseProject(item.id)}
-            >
-              {item.name}
-            </button>
-            <p className="mono path" title={item.path}>
-              {item.path}
-            </p>
-            <div className="row spread">
-              <span className="small muted">
-                {statuses[i]?.data?.index.files ?? "—"} indexed files
-              </span>
-              <span className="small muted">
-                {statuses[i]?.data?.repository.git_detected
-                  ? "Git repository"
-                  : "Local folder"}
-              </span>
-            </div>
-            {Boolean(statuses[i]?.error) && (
-              <Failure error={statuses[i].error} />
-            )}
-            <div className="project-actions row">
+        {projects.data?.map((item, i) => {
+          const itemProgress = progresses[item.id];
+          const itemIndexing =
+            itemProgress !== undefined &&
+            !["ready", "failed", "cancelled"].includes(itemProgress.phase);
+          return (
+            <article className="card project-card" key={item.id}>
+              <div className="row spread">
+                <FolderGit2 size={24} />
+                <span className="badge">
+                  {!item.available
+                    ? "Unavailable"
+                    : item.id === selectedId && freshness === "stale"
+                      ? "Stale — reindex"
+                      : (statuses[i]?.data?.index.state ?? "Checking")}
+                </span>
+              </div>
               <button
-                disabled={!item.available || index.isPending}
-                onClick={() => index.mutate(item.id)}
+                className="project-name text-button"
+                onClick={() => chooseProject(item.id)}
               >
-                <Activity size={14} /> Index
+                {item.name}
               </button>
-              <button
-                disabled={!item.available}
-                onClick={() => {
-                  chooseProject(item.id);
-                  setView("Search");
-                }}
-              >
-                Search
-              </button>
-              {view === "Projects" && (
-                <button
-                  className="danger small"
-                  disabled={remove.isPending}
-                  onClick={() => remove.mutate(item.id)}
-                >
-                  Unregister
-                </button>
+              <p className="mono path" title={item.path}>
+                {item.path}
+              </p>
+              <div className="row spread">
+                <span className="small muted">
+                  {statuses[i]?.data?.index.files ?? "—"} indexed files
+                </span>
+                <span className="small muted">
+                  {statuses[i]?.data?.repository.git_detected
+                    ? "Git repository"
+                    : "Local folder"}
+                </span>
+              </div>
+              {Boolean(statuses[i]?.error) && (
+                <Failure error={statuses[i].error} />
               )}
-            </div>
-          </article>
-        ))}
+              <div className="project-actions row">
+                <button
+                  disabled={
+                    !item.available ||
+                    (index.isPending && index.variables === item.id)
+                  }
+                  onClick={() => index.mutate(item.id)}
+                >
+                  <Activity size={14} />{" "}
+                  {index.isPending && index.variables === item.id
+                    ? "Indexing…"
+                    : "Index"}
+                </button>
+                <button
+                  disabled={!item.available}
+                  onClick={() => {
+                    chooseProject(item.id);
+                    setView("Search");
+                  }}
+                >
+                  Search
+                </button>
+                {view === "Projects" && (
+                  <button
+                    className="danger small"
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate(item.id)}
+                  >
+                    Unregister
+                  </button>
+                )}
+              </div>
+              {itemIndexing && (
+                <div className="card-progress">
+                  <progress
+                    max={itemProgress.total || undefined}
+                    value={
+                      itemProgress.total > 0
+                        ? itemProgress.processed
+                        : undefined
+                    }
+                    aria-label={`Indexing ${item.name}`}
+                  />
+                  <span className="small muted">
+                    {itemProgress.phase} ·{" "}
+                    {itemProgress.total > 0
+                      ? `${itemProgress.processed} / ${itemProgress.total}`
+                      : `${itemProgress.processed} files`}{" "}
+                    · {(itemProgress.elapsed_ms / 1000).toFixed(1)}s
+                  </span>
+                  <button
+                    className="small"
+                    onClick={() => onCancelIndex(item.id)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+            </article>
+          );
+        })}
       </div>
       {view === "Dashboard" && (
         <div className="two-columns info-panels">

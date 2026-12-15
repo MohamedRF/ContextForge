@@ -3,7 +3,7 @@ use crate::{Error, IndexReport, connection, digest, fingerprints, identity, veri
 use contextforge_core::Repository;
 use rusqlite::TransactionBehavior;
 use serde::Serialize;
-use std::{collections::BTreeMap, path::Path};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Serialize)]
 pub struct KnowledgeStatus {
@@ -45,19 +45,27 @@ pub fn status(repository: &Repository) -> Result<KnowledgeStatus, Error> {
     verify_schema(&transaction, &identity(repository))?;
     let version: u32 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
     result.schema_version = Some(version);
-    let map = repository.project_map(1000)?;
-    if map.truncated {
+    // Read-once scan; the byte cap aborts it before oversized input is held.
+    let mut snapshot_too_large = false;
+    let scan = match repository.scan_sources(1000, &mut |_, bytes| {
+        if bytes > 64 * 1024 * 1024 {
+            snapshot_too_large = true;
+            return false;
+        }
+        true
+    }) {
+        Ok(scan) => scan,
+        Err(contextforge_core::Error::Cancelled) if snapshot_too_large => {
+            return Err(Error::SnapshotTooLarge);
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if scan.truncated {
         return Err(Error::Truncated);
     }
     let mut current = BTreeMap::new();
-    let mut bytes = 0;
-    for file in map.files {
-        let content = repository.read_source(Path::new(&file.path))?;
-        bytes += content.len();
-        if bytes > 64 * 1024 * 1024 {
-            return Err(Error::SnapshotTooLarge);
-        }
-        current.insert(file.path, digest(content.as_bytes()));
+    for source in scan.sources {
+        current.insert(source.path, digest(source.content.as_bytes()));
     }
     let stored = fingerprints(&transaction)?;
     if stored.len() > 1000 {

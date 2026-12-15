@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Search as SearchIcon, Copy, ArrowRight } from "lucide-react";
 import { api } from "../lib/api";
-import type { Citation, Hit, IndexFreshness } from "../lib/types";
+import type {
+  Citation,
+  Hit,
+  IndexFreshness,
+  SearchFilters,
+} from "../lib/types";
 import {
   Code,
   Empty,
@@ -21,6 +26,23 @@ function hitCitation(hit: Hit): Citation {
     snippet: hit.snippet,
     sourceKind: "search",
   };
+}
+
+const RECENT_KEY = "contextforge.recent-searches";
+
+function loadRecents(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(
+      localStorage.getItem(RECENT_KEY) ?? "[]",
+    );
+    return Array.isArray(parsed)
+      ? parsed
+          .filter((value): value is string => typeof value === "string")
+          .slice(0, 5)
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 const freshnessMessages: Record<IndexFreshness, string> = {
@@ -44,29 +66,58 @@ export function Search({
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [offset, setOffset] = useState(0);
-  const [copied, setCopied] = useState(false);
-  const [checkRequested, setCheckRequested] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [checkRequested, setCheckRequested] = useState(true);
+  const [pathFilter, setPathFilter] = useState("");
+  const [languageFilter, setLanguageFilter] = useState("");
+  const [kindFilter, setKindFilter] = useState("");
+  const [appliedFilters, setAppliedFilters] = useState<SearchFilters>({});
+  const [recents, setRecents] = useState<string[]>(loadRecents);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebounced(query.trim());
       setOffset(0);
+      setAppliedFilters({
+        path: pathFilter.trim() || undefined,
+        language: languageFilter || undefined,
+        kind: kindFilter.trim() || undefined,
+      });
     }, 250);
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, pathFilter, languageFilter, kindFilter]);
+  useEffect(() => {
+    setCopiedKey(null);
+  }, [debounced]);
   useEffect(() => {
     input.current?.focus();
   }, []);
   const result = useQuery({
-    queryKey: ["search", id, debounced, offset],
-    queryFn: () => api.search(id, debounced, offset),
+    queryKey: ["search", id, debounced, offset, appliedFilters],
+    queryFn: () => api.search(id, debounced, offset, appliedFilters),
     enabled: debounced.length > 0,
   });
+  useEffect(() => {
+    if (result.data && debounced) {
+      setRecents((previous) => {
+        const next = [
+          debounced,
+          ...previous.filter((value) => value !== debounced),
+        ].slice(0, 5);
+        try {
+          localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+        } catch {
+          // Storage unavailable (private mode); recents stay in memory.
+        }
+        return next;
+      });
+    }
+  }, [result.data, debounced]);
   const freshness = useQuery({
     queryKey: ["index-freshness", id],
     queryFn: () => api.checkIndexFreshness(id),
     enabled: checkRequested,
-    staleTime: 0,
+    staleTime: 60_000,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     retry: false,
@@ -85,8 +136,61 @@ export function Search({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <kbd>⌘ / Ctrl K</kbd>
+        <kbd>Ctrl+K commands</kbd>
       </div>
+      <div className="toolbar search-filters">
+        <label className="grow">
+          Path contains
+          <input
+            aria-label="Filter by path"
+            placeholder="e.g. src/auth"
+            maxLength={256}
+            value={pathFilter}
+            onChange={(e) => setPathFilter(e.target.value)}
+          />
+        </label>
+        <label>
+          Language
+          <select
+            aria-label="Filter by language"
+            value={languageFilter}
+            onChange={(e) => setLanguageFilter(e.target.value)}
+          >
+            <option value="">Any language</option>
+            <option value="rust">Rust</option>
+            <option value="python">Python</option>
+            <option value="typescript">TypeScript</option>
+            <option value="javascript">JavaScript</option>
+          </select>
+        </label>
+        <label>
+          Symbol kind
+          <input
+            aria-label="Filter by symbol kind"
+            placeholder="e.g. function"
+            maxLength={64}
+            value={kindFilter}
+            onChange={(e) => setKindFilter(e.target.value)}
+          />
+        </label>
+        {(appliedFilters.path ||
+          appliedFilters.language ||
+          appliedFilters.kind) && <span className="badge">Filters on</span>}
+      </div>
+      {!debounced && recents.length > 0 && (
+        <div className="row">
+          <span className="small muted">Recent:</span>
+          {recents.map((recent) => (
+            <button
+              className="small"
+              key={recent}
+              onClick={() => setQuery(recent)}
+            >
+              {recent}
+            </button>
+          ))}
+        </div>
+      )}
       <Notice>
         Exact symbols → file names → symbol prefixes → full-text relevance. All
         retrieval runs locally.
@@ -109,7 +213,7 @@ export function Search({
                 else setCheckRequested(true);
               }}
             >
-              Check freshness
+              {checkRequested ? "Recheck freshness" : "Check freshness"}
             </button>
             {(checkedState === "stale" || checkedState === "missing") && (
               <button
@@ -169,11 +273,18 @@ export function Search({
                         .writeText(
                           `${hit.path}:${hit.span.start_line}\n\n${hit.snippet}`,
                         )
-                        .then(() => setCopied(true));
+                        .then(() =>
+                          setCopiedKey(
+                            `${hit.path}:${hit.span.start_line}:${i}`,
+                          ),
+                        );
                     }}
                   >
                     <Copy size={13} /> Copy result
                   </button>
+                  {copiedKey === `${hit.path}:${hit.span.start_line}:${i}` && (
+                    <span role="status">Copied</span>
+                  )}
                   <button
                     className="small"
                     onClick={() => onOpen(hitCitation(hit))}
@@ -197,7 +308,6 @@ export function Search({
             >
               Next results
             </button>
-            {copied && <span role="status">Copied</span>}
           </div>
         </>
       )}

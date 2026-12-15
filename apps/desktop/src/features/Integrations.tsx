@@ -6,6 +6,7 @@ import { Failure, Notice, Pending } from "../components/common";
 
 export function Integrations({ id }: { id: number }) {
   const [copied, setCopied] = useState(false);
+  const [statuses, setStatuses] = useState<Record<string, string>>({});
   const preview = useMutation({
     mutationFn: ({ harness, remove }: { harness: string; remove: boolean }) =>
       remove
@@ -14,9 +15,28 @@ export function Integrations({ id }: { id: number }) {
   });
   const apply = useMutation({
     mutationFn: () => api.applyIntegration(id, preview.data!.operation_id),
+    onSuccess: (data) => {
+      const harness = preview.data?.harness;
+      if (harness) {
+        setStatuses((previous) => ({
+          ...previous,
+          [harness]: data.applied
+            ? "Entry applied · restart harness"
+            : "No changes applied",
+        }));
+      }
+    },
   });
   const validation = useMutation({
     mutationFn: (harness: string) => api.integrationStatus(id, harness),
+    onSuccess: (data, harness) => {
+      setStatuses((previous) => ({
+        ...previous,
+        [harness]: data.contextforge_entry_present
+          ? "Entry found · syntax valid"
+          : "No entry found",
+      }));
+    },
   });
   return (
     <section>
@@ -36,7 +56,9 @@ export function Integrations({ id }: { id: number }) {
           <article className="card" key={key}>
             <Plug size={22} />
             <h3>{title}</h3>
-            <span className="badge">Connectivity not tested</span>
+            <span className="badge">
+              {statuses[key] ?? "Connectivity not tested"}
+            </span>
             <p className="muted small">
               Configuration changes preserve unrelated values and create a
               backup. JSONC is not supported.
@@ -81,12 +103,7 @@ export function Integrations({ id }: { id: number }) {
       {apply.error && <Failure error={apply.error} />}{" "}
       {validation.error && <Failure error={validation.error} />}
       {validation.data && (
-        <Notice>
-          {validation.data.contextforge_entry_present
-            ? "ContextForge entry found; syntax valid."
-            : "No ContextForge entry found."}{" "}
-          Actual connectivity: {validation.data.connectivity}.
-        </Notice>
+        <Notice>Actual connectivity: {validation.data.connectivity}.</Notice>
       )}
       {apply.data && (
         <Notice>

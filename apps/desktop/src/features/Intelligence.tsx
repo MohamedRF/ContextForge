@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import {
   Code,
@@ -22,27 +22,87 @@ export function Dependencies({
   const [incoming, setIncoming] = useState(false);
   const [depth, setDepth] = useState(2);
   const [selected, setSelected] = useState<string | null>(null);
+  const [suggestionOpen, setSuggestionOpen] = useState(false);
+  const [debouncedSelector, setDebouncedSelector] = useState("");
   const graph = useMutation({
-    mutationFn: () => api.graph(id, selector, incoming, depth),
+    mutationFn: (variables: {
+      selector: string;
+      incoming: boolean;
+      depth: number;
+    }) =>
+      api.graph(id, variables.selector, variables.incoming, variables.depth),
   });
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSelector(selector.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [selector]);
+  const suggestions = useQuery({
+    queryKey: ["graph-suggestions", id, debouncedSelector],
+    queryFn: () => api.search(id, debouncedSelector, 0),
+    enabled:
+      suggestionOpen &&
+      debouncedSelector.length >= 2 &&
+      debouncedSelector.length <= 256,
+    retry: false,
+  });
+  const suggestionValues = [
+    ...new Map(
+      (suggestions.data?.results ?? []).map((hit) => [
+        hit.symbol ?? hit.path,
+        hit,
+      ]),
+    ).values(),
+  ].slice(0, 8);
+  function selectSuggestion(value: string) {
+    setSelector(value);
+    setSuggestionOpen(false);
+    graph.mutate({ selector: value, incoming, depth });
+  }
   return (
     <section>
       <form
         className="toolbar"
         onSubmit={(e) => {
           e.preventDefault();
-          graph.mutate();
+          setSuggestionOpen(false);
+          graph.mutate({ selector, incoming, depth });
         }}
       >
-        <label className="grow">
+        <label className="grow selector-wrap">
           Symbol or file
           <input
             required
             maxLength={1024}
             placeholder="e.g. Repository or src/main.rs"
             value={selector}
-            onChange={(e) => setSelector(e.target.value)}
+            onChange={(e) => {
+              setSelector(e.target.value);
+              setSuggestionOpen(true);
+            }}
+            onFocus={() => setSuggestionOpen(true)}
+            onBlur={() => setSuggestionOpen(false)}
           />
+          {suggestionOpen && suggestionValues.length > 0 && (
+            <div className="suggestion-list" role="listbox">
+              {suggestionValues.map((hit) => (
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected="false"
+                  key={`${hit.path}:${hit.span.start_byte}`}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    selectSuggestion(hit.symbol ?? hit.path);
+                  }}
+                >
+                  <strong>{hit.symbol ?? hit.path}</strong>{" "}
+                  <span className="muted small">
+                    {hit.kind ?? "file"} · {hit.path}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
         </label>
         <label>
           Direction
@@ -74,7 +134,12 @@ export function Dependencies({
         resolution.
       </Notice>
       {graph.isPending && <Pending />}
-      {graph.error && <Failure error={graph.error} />}
+      {graph.error && (
+        <Failure
+          error={graph.error}
+          retry={() => graph.variables && graph.mutate(graph.variables)}
+        />
+      )}
       {!graph.data && !graph.isPending && (
         <Empty title="Follow the relationships">
           Trace local calls, imports and lexical structure from the captured
@@ -119,6 +184,11 @@ export function Dependencies({
                     onClick={() => {
                       setSelector(visit.node.id);
                       setSelected(null);
+                      graph.mutate({
+                        selector: visit.node.id,
+                        incoming,
+                        depth,
+                      });
                     }}
                   >
                     Use as next starting node
@@ -163,15 +233,35 @@ function DependencyCanvas({
   onSelect: (id: string | null) => void;
 }) {
   const [zoom, setZoom] = useState(1);
-  const points = new Map(
-    graph.nodes.map((visit, i) => [
-      visit.node.id,
-      {
-        x: 450 + 300 * Math.cos((i * Math.PI * 2) / graph.nodes.length),
-        y: 220 + 165 * Math.sin((i * Math.PI * 2) / graph.nodes.length),
-      },
-    ]),
-  );
+  const drag = useRef<{
+    x: number;
+    y: number;
+    left: number;
+    top: number;
+  } | null>(null);
+  const byDepth = new Map<number, Visit[]>();
+  for (const visit of graph.nodes) {
+    const level = byDepth.get(visit.depth) ?? [];
+    level.push(visit);
+    byDepth.set(visit.depth, level);
+  }
+  const maxDepth = Math.max(1, ...[...byDepth.keys()]);
+  const points = new Map<string, { x: number; y: number }>();
+  for (const [levelDepth, level] of byDepth) {
+    level.forEach((visit, i) => {
+      points.set(visit.node.id, {
+        x: 90 + (levelDepth / maxDepth) * 720,
+        y: level.length === 1 ? 220 : 36 + (i / (level.length - 1)) * 368,
+      });
+    });
+  }
+  const neighbors = selected ? new Set<string>([selected]) : null;
+  if (selected && neighbors) {
+    for (const edge of graph.edges) {
+      if (edge.from === selected && edge.to) neighbors.add(edge.to);
+      if (edge.to === selected) neighbors.add(edge.from);
+    }
+  }
   return (
     <div className="graph-shell">
       <div className="row graph-controls">
@@ -195,9 +285,38 @@ function DependencyCanvas({
         >
           Reset
         </button>
-        <span className="small muted">Scroll to pan · select a node</span>
+        <span className="small muted">
+          <span className="legend-line resolved-line" /> resolved ·{" "}
+          <span className="legend-line heuristic-line" /> heuristic/unresolved ·
+          drag to pan · select a node
+        </span>
       </div>
-      <div className="graph-scroll">
+      <div
+        className="graph-scroll grab-scroll"
+        onPointerDown={(e) => {
+          drag.current = {
+            x: e.clientX,
+            y: e.clientY,
+            left: e.currentTarget.scrollLeft,
+            top: e.currentTarget.scrollTop,
+          };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          if (drag.current) {
+            e.currentTarget.scrollLeft =
+              drag.current.left - (e.clientX - drag.current.x);
+            e.currentTarget.scrollTop =
+              drag.current.top - (e.clientY - drag.current.y);
+          }
+        }}
+        onPointerUp={() => {
+          drag.current = null;
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+        }}
+      >
         <svg
           width={900 * zoom}
           height={440 * zoom}
@@ -214,19 +333,36 @@ function DependencyCanvas({
                 y1={from.y}
                 x2={to.x}
                 y2={to.y}
-                className={
-                  edge.status === "resolved" ? "edge" : "edge heuristic"
-                }
+                className={[
+                  edge.status === "resolved" ? "edge" : "edge heuristic",
+                  selected && edge.from !== selected && edge.to !== selected
+                    ? "dim"
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
               />
             ) : null;
           })}
-          {graph.nodes.map((visit) => {
+          {graph.nodes.map((visit, i) => {
             const point = points.get(visit.node.id)!;
             return (
               <g
                 key={visit.node.id}
-                tabIndex={0}
+                tabIndex={
+                  selected
+                    ? visit.node.id === selected
+                      ? 0
+                      : -1
+                    : i === 0
+                      ? 0
+                      : -1
+                }
                 role="button"
+                style={{
+                  opacity:
+                    neighbors && !neighbors.has(visit.node.id) ? 0.35 : 1,
+                }}
                 aria-label={visit.node.qualified_name}
                 className={`graph-node ${selected === visit.node.id ? "selected" : ""}`}
                 onClick={() => onSelect(visit.node.id)}
@@ -299,19 +435,32 @@ export function GitImpact({
 }) {
   const [mode, setMode] = useState("unstaged");
   const [base, setBase] = useState("main");
-  const impact = useMutation({ mutationFn: () => api.impact(id, mode, base) });
+  const impact = useMutation({
+    mutationFn: (variables: { mode: string; base: string }) =>
+      api.impact(id, variables.mode, variables.base),
+  });
+  const impactMutate = impact.mutate;
+  useEffect(() => {
+    impactMutate({ mode: "unstaged", base: "main" });
+  }, [id, impactMutate]);
   return (
     <section>
       <form
         className="toolbar"
         onSubmit={(e) => {
           e.preventDefault();
-          impact.mutate();
+          impact.mutate({ mode, base });
         }}
       >
         <label>
           Compare
-          <select value={mode} onChange={(e) => setMode(e.target.value)}>
+          <select
+            value={mode}
+            onChange={(e) => {
+              setMode(e.target.value);
+              impact.mutate({ mode: e.target.value, base });
+            }}
+          >
             <option value="unstaged">Working tree → index</option>
             <option value="staged">Index → HEAD</option>
             <option value="base">Branch merge base → HEAD</option>
@@ -323,9 +472,16 @@ export function GitImpact({
             <input
               required
               maxLength={256}
+              list="base-refs"
+              placeholder="main"
               value={base}
               onChange={(e) => setBase(e.target.value)}
             />
+            <datalist id="base-refs">
+              <option value="main" />
+              <option value="master" />
+              <option value="HEAD" />
+            </datalist>
           </label>
         )}
         <button className="primary" disabled={impact.isPending}>
@@ -337,7 +493,12 @@ export function GitImpact({
         not prove a change is safe.
       </Notice>
       {impact.isPending && <Pending />}
-      {impact.error && <Failure error={impact.error} />}
+      {impact.error && (
+        <Failure
+          error={impact.error}
+          retry={() => impact.variables && impact.mutate(impact.variables)}
+        />
+      )}
       {!impact.data && !impact.isPending && (
         <Empty title="Understand the reach of a change">
           Compare Git snapshots without modifying source, staging or history.
@@ -444,9 +605,28 @@ export function ContextBuilder({
   const [budget, setBudget] = useState(4000);
   const [git, setGit] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
+  const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
   const pack = useMutation({
-    mutationFn: () => api.context(id, query, budget, git),
+    mutationFn: (variables: { query: string; budget: number; git: boolean }) =>
+      api.context(id, variables.query, variables.budget, variables.git),
   });
+  useEffect(() => {
+    setExcluded(new Set());
+  }, [pack.data]);
+  const snippetKey = (item: ContextPackage["results"][number]) =>
+    `${item.path}:${item.span.start_byte}:${item.span.end_byte}`;
+  const visibleResults = pack.data
+    ? pack.data.results.filter((item) => !excluded.has(snippetKey(item)))
+    : [];
+  function toggleExcluded(item: ContextPackage["results"][number]) {
+    const key = snippetKey(item);
+    setExcluded((previous) => {
+      const next = new Set(previous);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
   function copy(text: string) {
     void navigator.clipboard
       .writeText(text)
@@ -458,7 +638,7 @@ export function ContextBuilder({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          pack.mutate();
+          pack.mutate({ query, budget, git });
         }}
       >
         <label className="section-label" htmlFor="context-task">
@@ -484,6 +664,19 @@ export function ContextBuilder({
               onChange={(e) => setBudget(Number(e.target.value))}
             />
           </label>
+          <div className="row budget-presets" aria-label="Budget presets">
+            {[4000, 8000, 16000, 32000].map((preset) => (
+              <button
+                type="button"
+                className="small"
+                key={preset}
+                disabled={budget === preset}
+                onClick={() => setBudget(preset)}
+              >
+                {preset.toLocaleString()}
+              </button>
+            ))}
+          </div>
           <label className="checkbox">
             <input
               type="checkbox"
@@ -502,7 +695,12 @@ export function ContextBuilder({
         UTF-8 bytes ÷ 4, not a model tokenizer.
       </Notice>
       {pack.isPending && <Pending />}
-      {pack.error && <Failure error={pack.error} />}
+      {pack.error && (
+        <Failure
+          error={pack.error}
+          retry={() => pack.variables && pack.mutate(pack.variables)}
+        />
+      )}
       {pack.data && (
         <>
           <div className="card row spread">
@@ -514,13 +712,41 @@ export function ContextBuilder({
               <p className="small muted">
                 estimated tokens · {pack.data.results.length} snippets
                 {pack.data.truncated ? " · truncated" : ""}
+                {excluded.size > 0
+                  ? ` · ${visibleResults.length} included`
+                  : ""}
               </p>
+              <div
+                className="token-bar"
+                role="img"
+                aria-label={`Estimated token usage ${pack.data.estimated_tokens} of ${pack.data.budget_tokens}`}
+              >
+                <span
+                  style={{
+                    width: `${Math.min(100, (pack.data.estimated_tokens / pack.data.budget_tokens) * 100)}%`,
+                  }}
+                />
+              </div>
             </div>
             <div className="row">
-              <button onClick={() => copy(markdown(pack.data!))}>
+              <button
+                onClick={() =>
+                  copy(markdown({ ...pack.data!, results: visibleResults }))
+                }
+              >
                 Copy Markdown
               </button>
-              <button onClick={() => copy(JSON.stringify(pack.data, null, 2))}>
+              <button
+                onClick={() =>
+                  copy(
+                    JSON.stringify(
+                      { ...pack.data, results: visibleResults },
+                      null,
+                      2,
+                    ),
+                  )
+                }
+              >
                 Copy JSON
               </button>
               <span role="status">{copyStatus}</span>
@@ -531,8 +757,21 @@ export function ContextBuilder({
               Try a more specific task or refresh the index.
             </Empty>
           )}
+          {pack.data.results.length > 0 && visibleResults.length === 0 && (
+            <Notice>
+              All snippets are excluded; a copied package would be empty.
+              Include at least one snippet to copy context.
+            </Notice>
+          )}
           {pack.data.results.map((item, i) => (
-            <article className="card result" key={i}>
+            <article
+              className={
+                excluded.has(snippetKey(item))
+                  ? "card result excluded"
+                  : "card result"
+              }
+              key={`${snippetKey(item)}-${i}`}
+            >
               <div className="row spread">
                 <Evidence
                   citation={{
@@ -546,6 +785,13 @@ export function ContextBuilder({
                   onOpen={onOpen}
                 />
                 <span className="badge">{item.confidence}</span>
+                <button
+                  className="small"
+                  aria-pressed={excluded.has(snippetKey(item))}
+                  onClick={() => toggleExcluded(item)}
+                >
+                  {excluded.has(snippetKey(item)) ? "Include" : "Exclude"}
+                </button>
               </div>
               <h3>{item.symbol ?? "Source evidence"}</h3>
               <p className="muted small">{item.reason}</p>

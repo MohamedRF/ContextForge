@@ -198,3 +198,102 @@ Windows ACL/hard-link and MCP peer-quota hardening, Phase 8 native acceptance.
   RUSTSEC-2026-0544, RUSTSEC-2026-0592 and RUSTSEC-2026-0594) and seven warnings.
 - Native GUI, installer and macOS/Linux validation were not performed for this
   change. `cargo deny` was unavailable.
+
+### Read-once indexing and single-path outlines — verified on Windows, 14 December 2026 (Milestones still open)
+
+- Discovery gained a shared internal scan: `project_map` keeps its exact
+  output contract, and the new `Repository::scan_sources` retains validated
+  contents so indexing, `memory status` and Git worktree snapshots read each
+  eligible file exactly once instead of once for validation and again for
+  content. The 64 MiB snapshot cap aborts the scan itself (via the
+  `on_source` callback) before oversized input is materialized. Cancellation
+  during the scan maps to the existing index `Cancelled` error, preserving
+  the `reading`-phase progress/cancellation semantics desktop and the
+  separate-process lock test rely on.
+- `parser::analyze` now checks the single requested path with
+  `source_path_allowed` plus `read_source` instead of building the whole
+  repository map; missing/binary/oversized files still fail closed through
+  `read_source`. New `parse_source_with_fingerprint` lets indexing reuse the
+  fingerprint it already computed instead of hashing every parsed file twice.
+- Indexing parses in 64-file chunks checked through the progress callback;
+  chunks with at least 32 changed files fan out over up to eight worker
+  threads (one Tree-sitter parser per file call) with deterministic
+  insertion into the path-keyed prepared map, including the rebuild path.
+  Brand-new files skip derived-row deletes (no prior rows exist), rebuilds
+  clear derived tables once inside the same transaction instead of per file,
+  and the symbols insert uses the connection statement cache. The deliberate
+  read-and-hash-every-file freshness contract is unchanged: no mtime/size
+  skipping was introduced.
+- Release profile now uses thin LTO with one codegen unit.
+- Benchmarks (`benchmarks/run.py`, 3 repeats, median wall time, this host)
+  before → after: 1000-file unchanged reindex 397 ms → 229 ms, single-edit
+  417 ms → 247 ms, single-file outline 212 ms → 22 ms; 100-file equivalents
+  65 ms → 46 ms, 71 ms → 53 ms, 42 ms → 21 ms. Search/graph/context unchanged
+  within noise. Cold index is dominated by first-touch scan cost on the
+  just-created benchmark fixture (phase timing, since reverted: ~2.4 s of a
+  ~2.5 s cold run in scan vs ~55 ms parse+write+commit; a warm scan of the
+  same fixture takes ~220 ms), so no reliable cold-index speedup is claimed;
+  medians ranged 2.1–2.8 s across runs.
+- New regression tests: core scan/project-map parity, truncation parity and
+  scan cancellation; service cancellation during the read-once scan
+  preserving the committed snapshot; parser single-path outline stability
+  across unrelated edits in a 40-file repository.
+
+Checks performed on Windows x86_64 GNU (Rust 1.99.1, Node 24): `cargo fmt
+--all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D
+warnings`, `cargo test --workspace --locked` (all pass), `cargo build
+--workspace --release --locked`, desktop `npm run typecheck`, `npm run lint`,
+`npm run test` (13 tests) and `npm run build`, plus before/after
+`benchmarks/run.py` runs at 100/1000 files. Not run: macOS/Linux validation
+and benchmarks, native GUI, clean-machine installer test, signing/notarization,
+real Claude/Codex/Cursor/VS Code sessions. No milestone checkbox is marked
+done; Milestones B–E remain open.
+
+### Desktop UX batch — verified on Windows, 14 December 2026 (Milestones still open)
+
+- Search filters reached the desktop: `search_code` now accepts optional
+  path/language/kind filters (empty means none), the client mirrors Rust
+  bounds in `searchFilterArgs`, and Search gained path/language/kind controls
+  with a "Filters on" indicator. Default unfiltered search is unchanged.
+- Freshness is checked automatically for the selected repository (shared
+  60-second cache between the app-level query and Search): the Dashboard
+  metric shows validated/stale/no-index instead of a permanent "not checked",
+  the selected project card badges "Stale — reindex", and Search keeps an
+  explicit Recheck action.
+- Indexing feedback is per project: cards disable only the indexing project,
+  show phase-appropriate determinate/indeterminate progress (reading shows a
+  file count, not "/ 0"), and expose Cancel without switching projects.
+  Error toasts now persist until dismissed; only successes auto-dismiss.
+- `Ctrl/Cmd+K` opens a command palette (views, add/index repository, project
+  switching, and current-repository files) with keyboard navigation; the
+  topbar search button opens it too. View and sidebar state persist locally.
+- Dependencies: symbol/file autocomplete from indexed search hits, selecting a
+  suggestion or "Use as next starting node" runs the graph immediately, the
+  canvas uses a depth-layered layout with neighbor highlighting, a
+  resolved/heuristic legend, drag-pan, and roving tabindex.
+- Git Impact auto-analyzes on entry and on mode change, offers common base
+  refs, and retries failures. Context Builder gained budget presets, a token
+  usage bar, per-snippet Exclude/Include curation applied to copied
+  Markdown/JSON, and retry. Search gained recent-query chips and per-result
+  copy feedback. Explorer gained directory-grouped files with language
+  badges, arrow-key navigation, retries, and clickable symbol/occurrence
+  jumps with line highlighting. Integrations cards keep per-harness
+  validation/apply status. Settings gained Index diagnostics backed by new
+  typed Tauri commands (`knowledge_status`, `clear_knowledge`,
+  `rebuild_knowledge`) calling the existing Rust memory lifecycle, with
+  two-step confirmation for destructive actions.
+- Deferred deliberately (recorded, not silently dropped): an `indexed_at`
+  timestamp needs an index schema addition; full textual diff rendering for
+  Git Impact needs diff lines exposed by the Git engine; parser-span syntax
+  highlighting, collapsible/virtualized Explorer trees, and an onboarding
+  tour remain future polish. No CLI/MCP contracts changed.
+
+Checks performed on Windows x86_64 GNU (Rust 1.99.1, Node 24): `cargo fmt
+--all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D
+warnings`, `cargo test --workspace --locked` (all pass), `cargo build
+--workspace --release --locked`, desktop `npm run format:check`, `npm run
+typecheck`, `npm run lint`, `npm run test` (14 tests) and `npm run build`.
+Not run: native GUI interaction beyond the automated component tests,
+macOS/Linux builds, clean-machine installer test, signing/notarization, real
+Claude/Codex/Cursor/VS Code sessions. No milestone checkbox is marked done;
+Milestones B–E remain open.

@@ -27,6 +27,8 @@ pub enum Error {
     WriteMetadata(#[source] std::io::Error),
     #[error("unable to inspect repository files")]
     Discovery,
+    #[error("operation cancelled")]
+    Cancelled,
     #[error("limit must be between 1 and 1000")]
     InvalidLimit,
 }
