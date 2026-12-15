@@ -363,3 +363,8 @@ Checks: `cargo audit` exits 0 (12 allowed warnings, 0 vulnerabilities),
 `cargo test --workspace --locked` passes, `cargo fmt --all -- --check`
 clean. macOS/Linux CI jobs are covered by the GitHub run on this commit;
 no milestone checkbox changes.
+
+Follow-up on the first post-fix run (`49557685375`): the audit, Ubuntu and
+Windows jobs passed; the macOS job was cancelled by GitHub after ~15 minutes
+queued without a runner (it never started — infrastructure queue timeout,
+not a code failure). This note's commit re-triggers the workflow.
