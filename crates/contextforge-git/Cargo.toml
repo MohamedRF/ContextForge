@@ -18,7 +18,7 @@ contextforge-parser = { path = "../contextforge-parser" }
 contextforge-graph = { path = "../contextforge-graph" }
 git2 = { version = "0.21.0", default-features = false }
 serde.workspace = true
-sha2 = "0.10"
+sha2 = "0.11"
 thiserror.workspace = true
 
 [dev-dependencies]
