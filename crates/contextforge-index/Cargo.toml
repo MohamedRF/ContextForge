@@ -15,7 +15,7 @@ categories = ["development-tools"]
 [dependencies]
 contextforge-core = { path = "../contextforge-core" }
 contextforge-parser = { path = "../contextforge-parser" }
-rusqlite = { version = "0.41", features = ["bundled", "hooks", "limits"] }
+rusqlite = { version = "0.44", features = ["bundled", "hooks", "limits"] }
 sha2 = "0.10"
 serde.workspace = true
 serde_json.workspace = true
