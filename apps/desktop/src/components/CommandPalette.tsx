@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 export interface PaletteItem {
   id: string;
@@ -21,11 +21,18 @@ export function CommandPalette({
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (open) {
-      setText("");
-      setActive(0);
-      input.current?.focus();
-    }
+    if (!open) return;
+    // aria-modal promises the background is inert: keep Tab cycling inside
+    // the palette and restore focus to the trigger on close/unmount.
+    const trigger = document.activeElement;
+    setText("");
+    setActive(0);
+    input.current?.focus();
+    return () => {
+      if (trigger instanceof HTMLElement && trigger.isConnected) {
+        trigger.focus();
+      }
+    };
   }, [open]);
 
   if (!open) return null;
@@ -46,6 +53,27 @@ export function CommandPalette({
     item.run();
   }
 
+  function onPaletteKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key === "Escape") {
+      onClose();
+      return;
+    }
+    if (e.key !== "Tab") return;
+    const focusable = Array.from(
+      e.currentTarget.querySelectorAll<HTMLElement>("input, button"),
+    );
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (!first || !last) return;
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
   return (
     <div
       className="palette-backdrop"
@@ -58,6 +86,7 @@ export function CommandPalette({
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
+        onKeyDown={onPaletteKeyDown}
       >
         <input
           ref={input}

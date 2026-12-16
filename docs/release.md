@@ -15,6 +15,11 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo build --workspace --release --locked
+npm --prefix apps/desktop run format:check
+npm --prefix apps/desktop run typecheck
+npm --prefix apps/desktop run lint
+npm --prefix apps/desktop run test
+npm --prefix apps/desktop run build
 python scripts/package.py --binary target/release/contextforge.exe --target x86_64-pc-windows-gnu --output target/packages
 ```
 

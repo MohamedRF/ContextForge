@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useMemo, useState, type KeyboardEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { FileCode2 } from "lucide-react";
 import { api } from "../lib/api";
@@ -32,14 +32,19 @@ export function Explorer({
   onOpen: (citation: Citation) => void;
 }) {
   // Local active citation so a file-list click can drop the captured context.
+  // Reset during render when the citation prop changes (React's adjust-state
+  // pattern) instead of mirroring the prop in an effect, which renders once
+  // with stale highlight/offset. Files opened locally set `active` directly.
   const [active, setActive] = useState<Citation | null>(citation);
   const [offset, setOffset] = useState(0);
   const [jump, setJump] = useState<{ start: number; end: number } | null>(null);
-  useEffect(() => {
+  const [previousCitation, setPreviousCitation] = useState(citation);
+  if (citation !== previousCitation) {
+    setPreviousCitation(citation);
     setActive(citation);
     setJump(null);
     setOffset(citation?.startLine ? Math.max(0, citation.startLine - 1) : 0);
-  }, [citation]);
+  }
   const path = active?.path ?? "";
   const [filter, setFilter] = useState("");
   const files = useQuery({
@@ -62,14 +67,17 @@ export function Explorer({
       state = "match";
     else if (source.data) state = "edited";
   }
-  const highlight =
-    jump ??
-    (state === "match" && captured?.startLine
-      ? {
-          start: captured.startLine,
-          end: captured.endLine ?? captured.startLine,
-        }
-      : undefined);
+  const highlight = useMemo(
+    () =>
+      jump ??
+      (state === "match" && captured?.startLine
+        ? {
+            start: captured.startLine,
+            end: captured.endLine ?? captured.startLine,
+          }
+        : undefined),
+    [jump, state, captured],
+  );
 
   function openFile(next: string) {
     setActive({ path: next, sourceKind: "file" });
@@ -94,18 +102,21 @@ export function Explorer({
     buttons[index + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
   }
 
-  const visibleFiles =
-    files.data?.files.filter((file) =>
-      file.path.toLowerCase().includes(filter.toLowerCase()),
-    ) ?? [];
-  const groupedFiles = new Map<string, typeof visibleFiles>();
-  for (const file of visibleFiles) {
-    const slash = file.path.lastIndexOf("/");
-    const directory = slash >= 0 ? file.path.slice(0, slash) : "";
-    const group = groupedFiles.get(directory) ?? [];
-    group.push(file);
-    groupedFiles.set(directory, group);
-  }
+  const { visibleFiles, groupedFiles } = useMemo(() => {
+    const visible =
+      files.data?.files.filter((file) =>
+        file.path.toLowerCase().includes(filter.toLowerCase()),
+      ) ?? [];
+    const grouped = new Map<string, typeof visible>();
+    for (const file of visible) {
+      const slash = file.path.lastIndexOf("/");
+      const directory = slash >= 0 ? file.path.slice(0, slash) : "";
+      const group = grouped.get(directory) ?? [];
+      group.push(file);
+      grouped.set(directory, group);
+    }
+    return { visibleFiles: visible, groupedFiles: grouped };
+  }, [files.data, filter]);
 
   return (
     <div className="explorer">

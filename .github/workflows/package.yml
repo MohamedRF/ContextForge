@@ -37,6 +37,7 @@ jobs:
         shell: bash
         run: |
           npm ci
+          npm run format:check
           npm run typecheck
           npm run lint
           npm run test
@@ -56,8 +57,9 @@ jobs:
         run: |
           target=$(rustc -vV | sed -n 's/^host: //p')
           binary=target/release/contextforge
-          if [[ "$RUNNER_OS" == "Windows" ]]; then binary="$binary.exe"; fi
-          python3 scripts/package.py --binary "$binary" --target "$target" --output target/packages
+          py=python3
+          if [[ "$RUNNER_OS" == "Windows" ]]; then binary="$binary.exe"; py=python; fi
+          "$py" scripts/package.py --binary "$binary" --target "$target" --output target/packages
       - name: Upload development artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

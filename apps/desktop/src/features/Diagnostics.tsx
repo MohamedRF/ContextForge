@@ -10,7 +10,11 @@ export function Diagnostics({ id }: { id: number }) {
   );
   const invalidate = async () => {
     setConfirming(null);
-    await client.invalidateQueries();
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ["status", id] }),
+      client.invalidateQueries({ queryKey: ["index-freshness", id] }),
+      client.invalidateQueries({ queryKey: ["files", id] }),
+    ]);
   };
   const run = useMutation({ mutationFn: () => api.knowledge(id) });
   const clear = useMutation({

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { AlertTriangle, LoaderCircle, SearchX } from "lucide-react";
 import { errorMessage } from "../lib/api";
 import type { Citation } from "../lib/types";
@@ -44,7 +44,7 @@ export function Failure({
 export function Notice({ children }: { children: ReactNode }) {
   return <p className="notice">{children}</p>;
 }
-export function Code({
+export const Code = memo(function Code({
   text,
   start = 1,
   highlight,
@@ -70,7 +70,7 @@ export function Code({
       })}
     </pre>
   );
-}
+});
 
 // Lexical presentation only. React escapes all source tokens; no source HTML is injected.
 function highlightLine(line: string): ReactNode[] {

@@ -39,7 +39,14 @@ fn launch_path(path: &Path) -> Result<String, &'static str> {
         .strip_prefix(r"\\?\UNC\")
         .map(|tail| format!(r"\\{tail}"))
         .unwrap_or_else(|| text.strip_prefix(r"\\?\").unwrap_or(text).to_owned());
-    Ok(text.to_string())
+    #[cfg(windows)]
+    {
+        Ok(text)
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(text.to_owned())
+    }
 }
 
 pub fn preview(

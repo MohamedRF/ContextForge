@@ -18,6 +18,18 @@ cargo test --workspace --locked
 cargo build --workspace --release --locked
 ```
 
+For desktop changes, also run the frontend gates from `apps/desktop` (Node 24):
+
+```sh
+cd apps/desktop
+npm ci
+npm run format:check
+npm run typecheck
+npm run lint
+npm run test
+npm run build
+```
+
 ## Pull requests
 
 Explain the problem, resulting behavior, and validation performed. Preserve existing public contracts unless a change is explicitly discussed. Keep unrelated refactoring out of the PR. Update relevant documentation with actual evidence and clearly distinguish implemented behavior from planned features.

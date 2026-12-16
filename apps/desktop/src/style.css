@@ -760,6 +760,10 @@ progress {
   max-height: 620px;
   overflow: auto;
 }
+.file-list > div {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}
 .file {
   width: 100%;
   background: none;
@@ -847,6 +851,13 @@ summary {
 }
 .graph-node.selected circle {
   fill: var(--green);
+}
+.graph-node:focus-visible {
+  outline: none;
+}
+.graph-node:focus-visible circle {
+  stroke: var(--fg);
+  stroke-width: 3px;
 }
 .graph-node text {
   fill: var(--muted);

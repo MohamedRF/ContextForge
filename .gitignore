@@ -1,8 +1,14 @@
 # Rust build output and local toolchains
 target/
-/.tools/
 **/*.rs.bk
+
+# Python scripts (benchmarks/, scripts/) and local interpreters
 __pycache__/
+*.py[cod]
+.venv/
+
+# Local toolchains and smoke-test fixtures
+/.tools/
 
 # ContextForge caches contain local source snapshots
 .contextforge/
@@ -17,13 +23,23 @@ __pycache__/
 !.env.example
 *.key
 *.pem
+*.pfx
+*.p12
+*.mobileprovision
 *.log
 
 # Editor and operating-system files
 .idea/
 .vscode/
+*.swp
+*.swo
+*~
+*.orig
 .DS_Store
+.AppleDouble
+._*
 Thumbs.db
+ehthumbs.db
 Desktop.ini
 
 # Local development notes and machine-specific bootstrap helper
@@ -33,9 +49,14 @@ Desktop.ini
 
 # Desktop dependencies and generated assets
 node_modules/
+coverage/
+*.tsbuildinfo
 apps/desktop/dist/
 apps/desktop/src-tauri/gen/
 apps/desktop/src-tauri/icons/*
 !apps/desktop/src-tauri/icons/icon.png
 !apps/desktop/src-tauri/icons/icon.ico
 !apps/desktop/src-tauri/icons/icon.icns
+
+# Installed agent skills under .agents/skills/ and skills-lock.json are
+# tracked project source (restore with `npx skills install`); do not ignore.

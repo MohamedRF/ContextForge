@@ -130,6 +130,36 @@ describe("Desktop navigation and native operations", () => {
     );
     expect(await screen.findByText("No matches")).toBeInTheDocument();
   });
+  it("confirms before unregistering a repository", async () => {
+    vi.mocked(api.projects).mockResolvedValue([
+      { id: 7, name: "fixture", path: "/fixture", available: true },
+    ]);
+    vi.mocked(api.remove).mockResolvedValue(undefined);
+    vi.mocked(api.checkIndexFreshness).mockResolvedValue("validated_at_read");
+    mount();
+    await screen.findByText("fixture", { selector: "button.project-name" });
+    fireEvent.click(screen.getByRole("button", { name: "Projects" }));
+    fireEvent.click(screen.getByRole("button", { name: "Unregister" }));
+    expect(api.remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm unregister" }));
+    await waitFor(() => expect(api.remove).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.remove).mock.calls[0]?.[0]).toBe(7);
+  });
+  it("restores focus to the trigger when the command palette closes", async () => {
+    mount();
+    await screen.findByText("Start with a repository");
+    const trigger = screen.getByRole("button", {
+      name: "Open command palette",
+    }) as HTMLElement;
+    trigger.focus();
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const paletteInput = await screen.findByRole("textbox", {
+      name: "Command palette",
+    });
+    expect(document.activeElement).toBe(paletteInput);
+    fireEvent.keyDown(paletteInput, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
   it("checks freshness automatically, reindexes stale results, and rechecks", async () => {
     vi.mocked(api.projects).mockResolvedValue([
       { id: 7, name: "fixture", path: "/fixture", available: true },

@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [{ "label": "main", "title": "ContextForge", "width": 1280, "height": 840, "minWidth": 800, "minHeight": 600 }],
-    "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'" }
+    "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" }
   },
   "bundle": {
     "active": true,

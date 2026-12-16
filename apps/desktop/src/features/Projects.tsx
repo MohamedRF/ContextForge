@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Activity,
   ArrowUpRight,
@@ -171,6 +172,7 @@ export function ProjectCards({
   progresses: Record<number, Progress>;
   onCancelIndex: (id: number) => void;
 }) {
+  const [confirmingId, setConfirmingId] = useState<number | null>(null);
   return (
     <>
       {projects.data?.length === 0 && (
@@ -241,15 +243,36 @@ export function ProjectCards({
                 >
                   Search
                 </button>
-                {view === "Projects" && (
-                  <button
-                    className="danger small"
-                    disabled={remove.isPending}
-                    onClick={() => remove.mutate(item.id)}
-                  >
-                    Unregister
-                  </button>
-                )}
+                {view === "Projects" &&
+                  (confirmingId === item.id ? (
+                    <>
+                      <button
+                        className="danger small"
+                        disabled={remove.isPending}
+                        onClick={() => {
+                          setConfirmingId(null);
+                          remove.mutate(item.id);
+                        }}
+                      >
+                        Confirm unregister
+                      </button>
+                      <button
+                        className="small"
+                        disabled={remove.isPending}
+                        onClick={() => setConfirmingId(null)}
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      className="danger small"
+                      disabled={remove.isPending}
+                      onClick={() => setConfirmingId(item.id)}
+                    >
+                      Unregister
+                    </button>
+                  ))}
               </div>
               {itemIndexing && (
                 <div className="card-progress">

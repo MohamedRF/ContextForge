@@ -61,6 +61,14 @@ jobs:
         run: cargo test --workspace --locked
       - name: Build release
         run: cargo build --workspace --release --locked
+      - name: Smoke-test benchmarks and Python scripts
+        shell: bash
+        run: |
+          py=python3
+          binary=target/release/contextforge
+          if [[ "$RUNNER_OS" == "Windows" ]]; then py=python; binary="$binary.exe"; fi
+          "$py" -m py_compile benchmarks/run.py scripts/package.py scripts/package-desktop.py scripts/check-codex-setup.py
+          "$py" benchmarks/run.py --binary "$binary" --files 4 --repeats 1
 
   audit:
     name: Rust dependency audit
@@ -79,3 +87,24 @@ jobs:
         # Policy lives in audit.toml: vulnerabilities fail; documented
         # informational warnings (unmaintained/unsound/yanked) are allowed.
         run: cargo audit
+
+  npm-audit:
+    name: Frontend dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Audit frontend dependencies
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm audit --audit-level=moderate

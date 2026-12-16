@@ -323,7 +323,7 @@ impl ContextForge {
             idempotent_hint = true,
             open_world_hint = false
         ),
-        description = "Current-file symbol outline for an eligible Rust, Python, TypeScript or JavaScript file. Returns relative path, definition spans and parent IDs; imports/exports/calls have unknown targets. Tree-sitter syntax only, no semantic binding. No index writes."
+        description = "Current-file symbol outline for an eligible Rust, Python, TypeScript, JavaScript or Go file. Returns relative path, definition spans and parent IDs; imports/exports/calls have unknown targets. Tree-sitter syntax only, no semantic binding. No index writes."
     )]
     async fn symbol_lookup(
         &self,

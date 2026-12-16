@@ -147,7 +147,6 @@ pub fn parse_source_with_fingerprint(
     parse_source_inner(repository_id, path, source, limit, Some(fingerprint))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn parse_source_inner(
     repository_id: &str,
     path: &str,

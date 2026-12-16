@@ -368,3 +368,58 @@ Follow-up on the first post-fix run (`49557685375`): the audit, Ubuntu and
 Windows jobs passed; the macOS job was cancelled by GitHub after ~15 minutes
 queued without a runner (it never started — infrastructure queue timeout,
 not a code failure). This note's commit re-triggers the workflow.
+
+### Skills-assisted improvement batch — verified on Windows, 16 December 2026 (Milestones still open)
+
+- Installed eight project skills via the Skills CLI (`find-skills` workflow:
+  leaderboard/search, install-count/source/stars verification) into
+  `.agents/skills/` with `skills-lock.json` (copy mode, project scope):
+  find-skills, rust-best-practices (Apollo, 26.2K installs), tauri-v2,
+  vercel-react-best-practices (990K), web-design-guidelines (984K),
+  mcp-builder (Anthropic, 158K), code-review (mattpocock, 1.0M),
+  security-and-hardening (104K). Snyk rated four MEDIUM (1 issue each;
+  Gen/Socket clean) — review notes are in the install output and at
+  skills.sh. The low-star tauri-v2 source (19 stars) was used only where it
+  agrees with least-privilege; its overbroad template advice was rejected.
+- Rust (rust-best-practices): removed two dead `#[allow(clippy::too_many_arguments)]`
+  attributes (5- and 7-arg functions never triggered the lint; verified by
+  unfulfilled-expectation errors), fixed one `redundant_clone` in
+  `contextforge-service` launch-path handling, and enabled workspace Clippy
+  lints `redundant_clone`, `needless_collect`, `large_enum_variant`.
+  MCP `symbol_lookup` description now lists Go (already supported by the
+  parser); annotations/bounds were verified already compliant.
+- Desktop (vercel-react-best-practices, web-design-guidelines): Explorer and
+  Context Builder no longer mirror props in `useEffect` (render-adjust
+  pattern); Explorer grouping/highlight memoized; `Code` memoized; command
+  palette traps Tab and restores focus to its trigger; graph nodes support
+  Arrow-key travel, Space without scrolling, and a visible focus ring;
+  Unregister is now two-step confirmed (Diagnostics pattern); per-project
+  status queries defer until Dashboard/Projects; index/remove/diagnostics
+  invalidations are targeted instead of blanket. Two new App tests cover
+  unregister confirmation and palette focus restore.
+- Tauri hardening: CSP drops the unused `asset:` image allowance and adds
+  `object-src 'none'`, `base-uri 'self'`, `frame-ancestors 'none'`.
+- CI/release (code-review spec axis): `format:check` added to desktop/package
+  workflows; new ubuntu `npm-audit` job in CI; benchmark + `py_compile` smoke
+  step in CI (first exercise of the Unix `os.wait4` path on runners);
+  `package.yml` selects `python` on Windows instead of `python3`;
+  Dependabot (cargo/npm/actions, weekly) added; `.gitignore` refined for
+  Python artifacts/venvs, signing certificates, editor/OS litter and desktop
+  coverage output, documenting that installed skills stay tracked;
+  CONTRIBUTING, development and
+  release docs now list the desktop gates; PR template names them plus the
+  TASKS.md duty. `npm audit fix` cleared 3 lockfile vulnerabilities
+  (cross-spawn critical, minimatch high, semver moderate; 5 packages,
+  `package.json` unchanged) so the new audit gate starts green.
+
+Checks on Windows (Rust 1.99.1, Node 24): `cargo fmt --all -- --check`,
+`cargo clippy --workspace --all-targets --locked -- -D warnings`,
+`cargo test --workspace --locked`, `cargo build --workspace --release --locked`,
+desktop `format:check`/`typecheck`/`lint`/`test` (16 tests)/`build`,
+`npm audit --audit-level=moderate` (0 vulnerabilities), benchmark smoke
+(`--files 4 --repeats 1`, precision/recall 1.0), `py_compile` of all scripts,
+and YAML validation of all workflows + Dependabot. Unavailable/not run:
+`cargo deny` (still not installed locally; no CI job added rather than ship
+an unverified gate), macOS/Linux runs (CI covers on push), Tauri GUI launch
+under the new CSP, `package.yml` dispatch, signing/notarization. No milestone
+checkbox is marked done; Milestones B–E remain open.

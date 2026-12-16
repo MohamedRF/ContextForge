@@ -17,6 +17,10 @@ cargo test --workspace --locked
 cargo build --workspace --release --locked
 ```
 
+Desktop changes additionally require the frontend gates in `apps/desktop`
+(Node 24): `npm ci`, `npm run format:check`, `npm run typecheck`, `npm run lint`,
+`npm run test`, `npm run build`. CI runs these plus `npm audit` on every push/PR.
+
 Tests construct independent temporary repositories, including Unicode paths, invalid config, ignored/binary/oversized input, Windows junctions and Unix symlinks. CLI tests run the actual binary. MCP tests use the official SDK client over a child-process stdio transport with bounded test timeouts. No private source repositories or user harness configurations are needed.
 
 Run `cargo audit` / `cargo deny check` when installed; do not claim they ran if unavailable. Build/test each OS before adding platform claims. Keep changes focused, review the full diff, and follow the [security model](security.md) when handling source content.

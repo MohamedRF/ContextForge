@@ -384,7 +384,6 @@ const TRUNCATED_MARKER: &str = "… [truncated]";
 /// given (text hits), otherwise from the start (whole symbols). The returned
 /// span always covers exactly the source bytes included; cut edges are
 /// marked in the text and reported via the second return value.
-#[allow(clippy::too_many_arguments)]
 fn make_snippet(
     file: &SourceFile,
     symbol: Option<String>,

@@ -321,6 +321,7 @@ function DependencyCanvas({
           width={900 * zoom}
           height={440 * zoom}
           viewBox="0 0 900 440"
+          role="img"
           aria-label="Dependency graph"
         >
           {graph.edges.map((edge, i) => {
@@ -367,8 +368,27 @@ function DependencyCanvas({
                 className={`graph-node ${selected === visit.node.id ? "selected" : ""}`}
                 onClick={() => onSelect(visit.node.id)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ")
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
                     onSelect(visit.node.id);
+                  } else if (
+                    e.key === "ArrowRight" ||
+                    e.key === "ArrowDown" ||
+                    e.key === "ArrowLeft" ||
+                    e.key === "ArrowUp"
+                  ) {
+                    const nodes = Array.from(
+                      e.currentTarget.ownerSVGElement?.querySelectorAll<SVGGElement>(
+                        ".graph-node",
+                      ) ?? [],
+                    );
+                    const index = nodes.indexOf(e.currentTarget);
+                    if (index < 0) return;
+                    const delta =
+                      e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
+                    e.preventDefault();
+                    nodes[index + delta]?.focus();
+                  }
                 }}
               >
                 <title>
@@ -610,9 +630,13 @@ export function ContextBuilder({
     mutationFn: (variables: { query: string; budget: number; git: boolean }) =>
       api.context(id, variables.query, variables.budget, variables.git),
   });
-  useEffect(() => {
+  // Reset exclusions during render when a new pack arrives, so one render
+  // never filters fresh results through the previous pack's exclusion keys.
+  const [previousPackData, setPreviousPackData] = useState(pack.data);
+  if (pack.data !== previousPackData) {
+    setPreviousPackData(pack.data);
     setExcluded(new Set());
-  }, [pack.data]);
+  }
   const snippetKey = (item: ContextPackage["results"][number]) =>
     `${item.path}:${item.span.start_byte}:${item.span.end_byte}`;
   const visibleResults = pack.data

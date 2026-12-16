@@ -138,10 +138,15 @@ export function App() {
     enabled: paletteOpen && id !== null,
     retry: false,
   });
+  // Per-project statuses are only rendered on Dashboard/Projects; defer the
+  // burst until one of those views is active so it cannot contend with a
+  // user-triggered operation on the Rust worker semaphore.
+  const statusesEnabled = view === "Dashboard" || view === "Projects";
   const statuses = useQueries({
     queries: (projects.data ?? []).map((project) => ({
       queryKey: ["status", project.id],
       queryFn: () => api.status(project.id),
+      enabled: statusesEnabled,
     })),
   });
   const add = useMutation({
@@ -159,15 +164,25 @@ export function App() {
     mutationFn: (projectId: number) => api.index(projectId),
     onSuccess: () => notify("Index updated"),
     onError: (error) => notify(errorMessage(error), true),
-    onSettled: async () => {
-      await client.invalidateQueries();
+    onSettled: async (_result, _error, projectId) => {
+      // Targeted refresh: indexing one project need not refetch theme or
+      // application status. The manual Refresh button still refetches all.
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["status", projectId] }),
+        client.invalidateQueries({ queryKey: ["index-freshness", projectId] }),
+        client.invalidateQueries({ queryKey: ["files", projectId] }),
+      ]);
     },
   });
   const remove = useMutation({
     mutationFn: api.remove,
     onSuccess: async () => {
       notify("Registration removed. Source and indexes preserved.");
-      await client.invalidateQueries();
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["projects"] }),
+        client.invalidateQueries({ queryKey: ["status"] }),
+        client.invalidateQueries({ queryKey: ["selected-project"] }),
+      ]);
     },
     onError: (error) => notify(errorMessage(error), true),
   });
